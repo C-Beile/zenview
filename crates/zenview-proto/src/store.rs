@@ -33,6 +33,7 @@ pub struct Store {
 /// 1. `ZENVIEW_DIR` (Umgebungsvariable),
 /// 2. portabel: Ordner `zenview-data` neben der EXE, sofern beschreibbar,
 /// 3. Fallback: `%APPDATA%\Zenview` bzw. `~/.config/zenview`.
+///
 /// Es sind nie Administratorrechte nötig.
 pub fn config_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("ZENVIEW_DIR") {

@@ -150,3 +150,59 @@ fn store_roundtrip() {
     assert_eq!(s2.find_by_name("spiele-pc").unwrap().addr.as_deref(), Some("192.168.0.5:47990"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Ende-zu-Ende der Videostrecke mit Paketverlust: packetize → verschlüsseln → (Verlust,
+/// Umordnung, Duplikate) → entschlüsseln → Reassembler. Gelieferte Frames müssen bitgenau
+/// sein; bei 3 % Paketverlust und 10 % FEC muss der Großteil ankommen.
+#[test]
+fn video_path_with_loss_reorder_duplicates() {
+    use crate::video::*;
+    use std::time::Instant;
+    let keys = MediaKeys::derive(&[5u8; 32]);
+    let host = MediaCrypto::new(&keys, Role::Host);
+    let client = MediaCrypto::new(&keys, Role::Client);
+
+    let mut rng = 0x1234_5678_9abc_def0u64;
+    let mut rnd = move || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng
+    };
+    let mut re = Reassembler::new();
+    let (mut sent, mut delivered, mut seq) = (0u32, 0u32, 1u64);
+    for frame_id in 1..=400u32 {
+        let len = 200 + (rnd() % 60_000) as usize;
+        let data: Vec<u8> = (0..len).map(|i| (i as u64 ^ frame_id as u64 ^ 0x5a) as u8).collect();
+        let key = frame_id % 50 == 1;
+        let shards = packetize(frame_id, &data, if key { FLAG_KEY } else { 0 }, 0, 77, 10);
+        sent += 1;
+        let mut wire: Vec<Vec<u8>> = Vec::new();
+        for s in &shards {
+            let pkt = host.seal(KIND_VIDEO, seq, s);
+            seq += 1;
+            if rnd() % 100 < 3 {
+                continue; // verloren
+            }
+            wire.push(pkt.clone());
+            if rnd() % 100 < 2 {
+                wire.push(pkt); // Duplikat
+            }
+        }
+        // leichte Umordnung: benachbarte Pakete tauschen
+        for i in (1..wire.len()).step_by(7) {
+            wire.swap(i - 1, i);
+        }
+        for pkt in wire {
+            let (kind, _s, shard) = client.open(&pkt).unwrap();
+            assert_eq!(kind, KIND_VIDEO);
+            if let Some(f) = re.push(&shard, Instant::now()).unwrap() {
+                assert_eq!(f.data, data, "Frame {frame_id} beschädigt");
+                assert_eq!(f.host_us, 77);
+                delivered += 1;
+            }
+        }
+    }
+    assert!(delivered as f32 / sent as f32 > 0.85, "nur {delivered}/{sent} Frames angekommen");
+    println!("Frames geliefert: {delivered}/{sent}");
+}

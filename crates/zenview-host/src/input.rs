@@ -14,6 +14,8 @@ pub struct Injector {
     pads: [Option<vigem_client::Xbox360Wired<std::sync::Arc<vigem_client::Client>>>; 4],
     vigem: Option<std::sync::Arc<vigem_client::Client>>,
     vigem_failed: bool,
+    allow_input: bool,
+    allow_gamepad: bool,
 }
 
 fn send(inputs: &[INPUT]) {
@@ -73,11 +75,15 @@ fn button_from_id(i: u8) -> MouseButton {
 }
 
 impl Injector {
-    pub fn new(monitor: RECT) -> Self {
-        Injector { monitor, keys: HashSet::new(), buttons: HashSet::new(), pads: Default::default(), vigem: None, vigem_failed: false }
+    pub fn new(monitor: RECT, allow_input: bool, allow_gamepad: bool) -> Self {
+        Injector { allow_input, allow_gamepad, monitor, keys: HashSet::new(), buttons: HashSet::new(), pads: Default::default(), vigem: None, vigem_failed: false }
     }
 
     pub fn apply(&mut self, ev: &InputEvent) {
+        let is_pad = matches!(ev, InputEvent::Gamepad(_));
+        if (is_pad && !self.allow_gamepad) || (!is_pad && !matches!(ev, InputEvent::ReleaseAll) && !self.allow_input) {
+            return; // vom Host gesperrt (Nur-Zuschauen bzw. kein Gamepad)
+        }
         match ev {
             InputEvent::MouseAbs { x, y } => {
                 let (x, y) = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));

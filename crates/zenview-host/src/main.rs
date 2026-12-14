@@ -42,7 +42,9 @@ fn main() -> anyhow::Result<()> {
                --list-monitors     Monitore anzeigen und beenden\n\
                --list-devices      gekoppelte Geräte anzeigen und beenden\n\
                --unpair <name>     Gerät entfernen und beenden\n\
-               --fec <prozent>     Paritätsanteil für Fehlerkorrektur (Standard 10)\n\
+               --fec <prozent>     Fehlerkorrektur in % (überschreibt Einstellung)\n\
+               --settings          Einstellungen anzeigen\n\
+               --set <schlüssel> <wert>  Einstellung ändern (z. B. --set max_bitrate_mbps 50)\n\
              Umgebung: ZENVIEW_DIR (Konfigurationsordner), RUST_LOG=debug",
             zenview_proto::DEFAULT_PORT
         );
@@ -56,6 +58,21 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    use zenview_proto::settings::{print_entries, HostSettings};
+    let mut settings = HostSettings::load()?;
+    if flag("--set") {
+        let i = args.iter().position(|a| a == "--set").unwrap();
+        let (Some(k), Some(v)) = (args.get(i + 1), args.get(i + 2)) else { anyhow::bail!("--set <schlüssel> <wert>") };
+        settings.set(k, v)?;
+        settings.save()?;
+        println!("Gespeichert: {k} = {v}  (wirksam beim nächsten Start des Hosts)");
+        return Ok(());
+    }
+    if flag("--settings") {
+        println!("Host-Einstellungen ({}):", zenview_proto::store::config_dir().join("host-settings.json").display());
+        print_entries(&settings.entries());
+        return Ok(());
+    }
     let mut store = zenview_proto::store::Store::load_or_create("host")?;
     if flag("--list-devices") {
         println!("Dieser Host: {}", store.name());
@@ -69,9 +86,9 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let port: u16 = value("--port").and_then(|v| v.parse().ok()).unwrap_or(zenview_proto::DEFAULT_PORT);
-    let parity: u8 = value("--fec").and_then(|v| v.parse().ok()).unwrap_or(10);
-    let server = server::Server::new(store, server::Config { port, parity_pct: parity })?;
+    let port: u16 = value("--port").and_then(|v| v.parse().ok()).unwrap_or(settings.port);
+    let parity: u8 = value("--fec").and_then(|v| v.parse().ok()).unwrap_or(settings.fec_percent);
+    let server = server::Server::new(store, server::Config { port, parity_pct: parity, settings })?;
     if flag("--pair") {
         let pin = server.open_pairing();
         println!("\n  Koppel-PIN: {pin}   (2 Minuten gültig, 3 Versuche)\n  Auf dem Client:  zenview-client pair <diese-IP>:{port} {pin}\n");

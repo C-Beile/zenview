@@ -105,6 +105,7 @@ pub struct VideoArgs {
     pub rtt_us: Arc<AtomicU64>,
     pub proxy: EventLoopProxy<UserEvent>,
     pub host_name: String,
+    pub show_stats: bool,
 }
 
 /// Empfang → Reassemblierung → Decode → Present, alles auf einem Thread (geringste Latenz).
@@ -226,7 +227,9 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
                 "Zenview – {} · {:.0} fps · {:.1} Mbit/s · Host {:.1} ms · Netz ≈{:.1} ms · Client {:.1} ms · Σ ≈{:.1} ms · verloren {}  [Strg+Alt+M Maus fangen · +F Vollbild · +Q Trennen]",
                 a.host_name, frames as f64 / secs, bytes as f64 * 8.0 / secs / 1e6, h, rtt / 2.0, c, h + rtt / 2.0 + c, dropped
             );
-            let _ = a.proxy.send_event(UserEvent::Title(title));
+            if a.show_stats {
+                let _ = a.proxy.send_event(UserEvent::Title(title));
+            }
             frames = 0;
             bytes = 0;
             host_us = 0;

@@ -39,6 +39,10 @@ ohne Admin-Start des Hosts weder sichtbar noch bedienbar (Windows-Sicherheitsgre
 - **Treiber** (virtuelle Monitore, virtuelles Mikrofon, virtuelles Gamepad) kann Windows nur mit Admin installieren.
   Das ist ein einmaliger Schritt am Host-PC, danach läuft Zenview selbst ohne Admin. Details in den Etappen 3–5.
 
+## Einstellungen
+
+Alle Optionen mit Erklärung: `zenview-client settings` bzw. `zenview-host --settings`. Abgleich mit Parsec und Status je Funktion: [docs/SETTINGS.md](docs/SETTINGS.md).
+
 ## Bauen
 
 Voraussetzung: Rust (stable) auf Windows 10/11 mit MSVC-Buildtools.
@@ -59,7 +63,7 @@ Host = PC mit NVIDIA-GPU (aktueller Treiber, mind. 531.61), Client = beliebiger 
 2. Host: `zenview-host.exe --pair` → zeigt eine 6-stellige PIN; Firewall-Abfrage bestätigen.
 3. Client: `zenview-client.exe pair <Host-IP> <PIN>` → „Gekoppelt mit …“. Falsche PIN muss fehlschlagen.
 4. Host muss weiterlaufen (oder neu starten: `zenview-host.exe`). Client: `zenview-client.exe connect "<Host-Name>"`
-   (optional `--monitor 1 --fps 60 --bitrate 30000`).
+   (optional `--monitor 1 --fps 60 --bitrate 30 --resolution 1080`, Bitrate in Mbit/s; dauerhaft per `zenview-client settings set …`).
 5. Prüfen: Bild erscheint; Banner „… ist mit diesem PC verbunden“ am Host; Maus/Tastatur steuern den Host;
    Titelzeile zeigt fps, Mbit/s und Latenzanteile. `Strg+Alt+M` fängt die Maus (Spielmodus),
    `Strg+Alt+F` Vollbild, `Strg+Alt+Q` trennen. „Trennen“ am Host-Banner beendet die Sitzung.

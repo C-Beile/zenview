@@ -218,14 +218,14 @@ pub struct ToNv12 {
 }
 
 impl ToNv12 {
-    pub fn new(dev: &ID3D11Device, ctx: &ID3D11DeviceContext, src: &ID3D11Texture2D, w: u32, h: u32) -> Result<ToNv12> {
+    pub fn new(dev: &ID3D11Device, ctx: &ID3D11DeviceContext, src: &ID3D11Texture2D, in_w: u32, in_h: u32, w: u32, h: u32) -> Result<ToNv12> {
         let vdev: ID3D11VideoDevice = dev.cast()?;
         let vctx: ID3D11VideoContext = ctx.cast()?;
         let cd = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
             InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
             InputFrameRate: DXGI_RATIONAL { Numerator: 60, Denominator: 1 },
-            InputWidth: w,
-            InputHeight: h,
+            InputWidth: in_w,
+            InputHeight: in_h,
             OutputFrameRate: DXGI_RATIONAL { Numerator: 60, Denominator: 1 },
             OutputWidth: w,
             OutputHeight: h,

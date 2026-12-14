@@ -121,7 +121,7 @@ unsafe fn run(text: String, flag: Arc<AtomicBool>) {
         96,
         30,
         Some(hwnd),
-        Some(HMENU(1 as *mut _)),
+        Some(HMENU(std::ptr::dangling_mut())),
         Some(hinst.into()),
         None,
     );

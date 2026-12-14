@@ -1,0 +1,241 @@
+//! Einstellungen für Client und Host (JSON im Konfigordner, ohne Admin, portabel).
+//! Ungültige Werte werden beim Setzen abgelehnt bzw. beim Laden auf den erlaubten Bereich begrenzt.
+
+use crate::store::config_dir;
+use crate::{Error, Result};
+use serde::{Deserialize, Serialize};
+
+fn parse_bool(v: &str) -> Result<bool> {
+    match v.to_ascii_lowercase().as_str() {
+        "1" | "true" | "an" | "ein" | "on" | "ja" | "yes" => Ok(true),
+        "0" | "false" | "aus" | "off" | "nein" | "no" => Ok(false),
+        _ => Err(Error::Config(format!("'{v}' ist kein Ja/Nein-Wert (an/aus)"))),
+    }
+}
+
+fn parse_num<T: std::str::FromStr + PartialOrd + std::fmt::Display>(v: &str, min: T, max: T) -> Result<T> {
+    let n: T = v.parse().map_err(|_| Error::Config(format!("'{v}' ist keine gültige Zahl")))?;
+    if n < min || n > max {
+        return Err(Error::Config(format!("Wert {n} außerhalb von {min}..{max}")));
+    }
+    Ok(n)
+}
+
+pub struct Entry {
+    pub key: &'static str,
+    pub value: String,
+    pub help: &'static str,
+}
+
+fn load_file<T: for<'a> Deserialize<'a> + Default>(name: &str) -> Result<T> {
+    let p = config_dir().join(name);
+    if !p.exists() {
+        return Ok(T::default());
+    }
+    serde_json::from_slice(&std::fs::read(&p)?).map_err(|e| Error::Config(format!("{}: {e}", p.display())))
+}
+
+fn save_file<T: Serialize>(name: &str, v: &T) -> Result<()> {
+    let dir = config_dir();
+    std::fs::create_dir_all(&dir)?;
+    let p = dir.join(name);
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(v).map_err(|e| Error::Config(e.to_string()))?)?;
+    std::fs::rename(&tmp, &p)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct ClientSettings {
+    /// Welcher Host-Monitor gestreamt wird.
+    pub monitor: u8,
+    pub fps: u8,
+    /// Maximale Bandbreite in Mbit/s.
+    pub bitrate_mbps: u32,
+    /// 0 = native Host-Auflösung, sonst Zielhöhe in Pixeln (Host skaliert, z. B. 1080).
+    pub resolution_height: u32,
+    pub vsync: bool,
+    pub fullscreen: bool,
+    /// Maus beim Verbinden sofort fangen (Immersive-/Spielmodus).
+    pub capture_mouse_on_connect: bool,
+    /// Latenz-/FPS-Anzeige in der Titelzeile.
+    pub show_stats: bool,
+}
+
+impl Default for ClientSettings {
+    fn default() -> Self {
+        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, show_stats: true }
+    }
+}
+
+impl ClientSettings {
+    const FILE: &'static str = "client-settings.json";
+
+    pub fn load() -> Result<Self> {
+        let mut s: Self = load_file(Self::FILE)?;
+        s.sanitize();
+        Ok(s)
+    }
+    pub fn save(&self) -> Result<()> {
+        save_file(Self::FILE, self)
+    }
+    pub fn sanitize(&mut self) {
+        self.fps = self.fps.clamp(10, 144);
+        self.bitrate_mbps = self.bitrate_mbps.clamp(1, 200);
+        if self.resolution_height != 0 {
+            self.resolution_height = self.resolution_height.clamp(240, 4320);
+        }
+    }
+
+    pub fn set(&mut self, key: &str, v: &str) -> Result<()> {
+        match key {
+            "monitor" => self.monitor = parse_num(v, 0, 15)?,
+            "fps" => self.fps = parse_num(v, 10, 144)?,
+            "bitrate_mbps" => self.bitrate_mbps = parse_num(v, 1, 200)?,
+            "resolution_height" => {
+                self.resolution_height = if matches!(v, "native" | "host" | "0") { 0 } else { parse_num(v, 240, 4320)? }
+            }
+            "vsync" => self.vsync = parse_bool(v)?,
+            "fullscreen" => self.fullscreen = parse_bool(v)?,
+            "capture_mouse_on_connect" => self.capture_mouse_on_connect = parse_bool(v)?,
+            "show_stats" => self.show_stats = parse_bool(v)?,
+            _ => return Err(Error::Config(format!("unbekannte Einstellung '{key}'"))),
+        }
+        Ok(())
+    }
+
+    pub fn entries(&self) -> Vec<Entry> {
+        let b = |v: bool| if v { "an" } else { "aus" }.to_string();
+        vec![
+            Entry { key: "monitor", value: self.monitor.to_string(), help: "Host-Monitor, der gestreamt wird (Index, siehe zenview-host --list-monitors)" },
+            Entry { key: "fps", value: self.fps.to_string(), help: "Ziel-Bildrate 10..144" },
+            Entry { key: "bitrate_mbps", value: self.bitrate_mbps.to_string(), help: "maximale Bandbreite in Mbit/s (1..200); höher = schärfer, aber mehr Latenz/Netzlast" },
+            Entry { key: "resolution_height", value: if self.resolution_height == 0 { "native".into() } else { self.resolution_height.to_string() }, help: "Auflösung des Streams: native oder Zielhöhe (z. B. 1080, 720); der Host skaliert" },
+            Entry { key: "vsync", value: b(self.vsync), help: "VSync am Client: ruhiges Bild, aber etwas mehr Latenz. Aus = Tearing erlaubt (niedrigste Latenz)" },
+            Entry { key: "fullscreen", value: b(self.fullscreen), help: "im Vollbild starten" },
+            Entry { key: "capture_mouse_on_connect", value: b(self.capture_mouse_on_connect), help: "Maus beim Verbinden fangen (Spielmodus, relative Bewegung)" },
+            Entry { key: "show_stats", value: b(self.show_stats), help: "Latenz/FPS/Bitrate in der Titelzeile anzeigen" },
+        ]
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct HostSettings {
+    /// Host nimmt Verbindungen an. Aus = alle Sitzungen werden abgelehnt (Koppeln bleibt möglich).
+    pub hosting_enabled: bool,
+    pub port: u16,
+    /// Obergrenze für die vom Client gewünschte Bandbreite (Mbit/s).
+    pub max_bitrate_mbps: u32,
+    pub max_fps: u8,
+    /// Anteil Fehlerkorrektur (FEC) in Prozent; 0 = aus.
+    pub fec_percent: u8,
+    /// Tastatur- und Mauseingaben des Clients zulassen (aus = nur zuschauen).
+    pub allow_input: bool,
+    /// Gamepad-Eingaben des Clients zulassen.
+    pub allow_gamepad: bool,
+}
+
+impl Default for HostSettings {
+    fn default() -> Self {
+        HostSettings { hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true }
+    }
+}
+
+impl HostSettings {
+    const FILE: &'static str = "host-settings.json";
+
+    pub fn load() -> Result<Self> {
+        let mut s: Self = load_file(Self::FILE)?;
+        s.sanitize();
+        Ok(s)
+    }
+    pub fn save(&self) -> Result<()> {
+        save_file(Self::FILE, self)
+    }
+    pub fn sanitize(&mut self) {
+        self.max_bitrate_mbps = self.max_bitrate_mbps.clamp(1, 200);
+        self.max_fps = self.max_fps.clamp(10, 144);
+        self.fec_percent = self.fec_percent.min(50);
+        if self.port < 1024 {
+            self.port = crate::DEFAULT_PORT;
+        }
+    }
+
+    pub fn set(&mut self, key: &str, v: &str) -> Result<()> {
+        match key {
+            "hosting_enabled" => self.hosting_enabled = parse_bool(v)?,
+            "port" => self.port = parse_num(v, 1024, 65535)?,
+            "max_bitrate_mbps" => self.max_bitrate_mbps = parse_num(v, 1, 200)?,
+            "max_fps" => self.max_fps = parse_num(v, 10, 144)?,
+            "fec_percent" => self.fec_percent = parse_num(v, 0, 50)?,
+            "allow_input" => self.allow_input = parse_bool(v)?,
+            "allow_gamepad" => self.allow_gamepad = parse_bool(v)?,
+            _ => return Err(Error::Config(format!("unbekannte Einstellung '{key}'"))),
+        }
+        Ok(())
+    }
+
+    pub fn entries(&self) -> Vec<Entry> {
+        let b = |v: bool| if v { "an" } else { "aus" }.to_string();
+        vec![
+            Entry { key: "hosting_enabled", value: b(self.hosting_enabled), help: "Host nimmt Verbindungen an (aus = Sitzungen werden abgelehnt)" },
+            Entry { key: "port", value: self.port.to_string(), help: "TCP+UDP-Port (1024..65535); Client muss denselben nutzen" },
+            Entry { key: "max_bitrate_mbps", value: self.max_bitrate_mbps.to_string(), help: "Bandbreiten-Obergrenze für Clients in Mbit/s" },
+            Entry { key: "max_fps", value: self.max_fps.to_string(), help: "Bildraten-Obergrenze für Clients" },
+            Entry { key: "fec_percent", value: self.fec_percent.to_string(), help: "Fehlerkorrektur in % (0..50); mehr = robuster bei Paketverlust, kostet Bandbreite" },
+            Entry { key: "allow_input", value: b(self.allow_input), help: "Tastatur/Maus vom Client zulassen (aus = nur zuschauen)" },
+            Entry { key: "allow_gamepad", value: b(self.allow_gamepad), help: "Gamepad vom Client zulassen" },
+        ]
+    }
+}
+
+pub fn print_entries(entries: &[Entry]) {
+    for e in entries {
+        println!("  {:<26} = {:<8} {}", e.key, e.value, e.help);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_set_validates() {
+        let mut s = ClientSettings::default();
+        s.set("fps", "120").unwrap();
+        s.set("resolution_height", "1080").unwrap();
+        s.set("vsync", "an").unwrap();
+        assert_eq!((s.fps, s.resolution_height, s.vsync), (120, 1080, true));
+        s.set("resolution_height", "native").unwrap();
+        assert_eq!(s.resolution_height, 0);
+        assert!(s.set("fps", "500").is_err());
+        assert!(s.set("fps", "abc").is_err());
+        assert!(s.set("vsync", "vielleicht").is_err());
+        assert!(s.set("gibtsnicht", "1").is_err());
+    }
+
+    #[test]
+    fn host_set_validates_and_sanitizes() {
+        let mut s = HostSettings::default();
+        s.set("port", "50000").unwrap();
+        assert!(s.set("port", "80").is_err());
+        s.set("allow_input", "aus").unwrap();
+        assert!(!s.allow_input);
+        let mut bad = HostSettings { port: 5, fec_percent: 99, max_bitrate_mbps: 0, ..Default::default() };
+        bad.sanitize();
+        assert_eq!((bad.port, bad.fec_percent, bad.max_bitrate_mbps), (crate::DEFAULT_PORT, 50, 1));
+    }
+
+    #[test]
+    fn partial_json_uses_defaults() {
+        let s: ClientSettings = serde_json::from_str(r#"{"fps": 90}"#).unwrap();
+        assert_eq!(s.fps, 90);
+        assert_eq!(s.bitrate_mbps, 30);
+    }
+}

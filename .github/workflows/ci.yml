@@ -13,6 +13,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --workspace
+      - name: Prüfung - keine Admin-Anforderung, keine Laufzeit-DLLs
+        shell: pwsh
+        run: |
+          pip install pefile
+          python scripts/check_binaries.py target/release/zenview-host.exe target/release/zenview-client.exe
+      - name: Smoke-Test (Koppeln, Einstellungen)
+        shell: pwsh
+        run: ./scripts/smoke.ps1
       - name: Portable ZIP
         shell: pwsh
         run: |

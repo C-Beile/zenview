@@ -22,6 +22,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 pub struct Config {
     pub port: u16,
     pub parity_pct: u8,
+    pub settings: zenview_proto::settings::HostSettings,
 }
 
 struct PairState {
@@ -106,6 +107,9 @@ impl Server {
     }
 
     fn handle_session(self: &Arc<Self>, mut stream: TcpStream) -> Result<()> {
+        if !self.cfg.settings.hosting_enabled {
+            return Err(anyhow!("Hosting ist deaktiviert (Einstellung hosting_enabled)"));
+        }
         let keys = self.store.lock().unwrap().keys()?;
         let est = handshake_responder(&mut stream, &keys, |p| self.store.lock().unwrap().is_paired(p))?;
         if self.busy.swap(true, Ordering::SeqCst) {
@@ -129,13 +133,21 @@ impl Server {
 
         let monitors = gfx::enumerate_monitors()?;
         let mon = monitors.get(hello.monitor as usize).ok_or_else(|| anyhow!("Monitor {} existiert nicht", hello.monitor))?;
-        let (w, h) = (mon.width() & !1, mon.height() & !1); // NV12 braucht gerade Maße
-        let fps = hello.max_fps.clamp(10, 144) as u32;
-        let bitrate = hello.bitrate_kbps.clamp(1_000, 200_000);
+        let st = &self.cfg.settings;
+        // Zielauflösung: nie hochskalieren, Seitenverhältnis bleibt, NV12 braucht gerade Maße.
+        let (nw, nh) = (mon.width(), mon.height());
+        let (w, h) = if hello.target_height >= 240 && hello.target_height < nh {
+            let h = hello.target_height & !1;
+            (((nw as u64 * h as u64 / nh as u64) as u32) & !1, h)
+        } else {
+            (nw & !1, nh & !1)
+        };
+        let fps = (hello.max_fps as u32).clamp(10, st.max_fps as u32);
+        let bitrate = hello.bitrate_kbps.clamp(1_000, st.max_bitrate_mbps * 1000);
 
         let (dev, ctx) = gfx::create_device(&mon.adapter)?;
         let bgra = gfx::create_texture(&dev, mon.width(), mon.height(), DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)?;
-        let conv = ToNv12::new(&dev, &ctx, &bgra, w, h)?;
+        let conv = ToNv12::new(&dev, &ctx, &bgra, mon.width(), mon.height(), w, h)?;
         let encoder = Encoder::new(&dev, &conv.nv12, w, h, fps, bitrate)?;
 
         let welcome = Welcome {
@@ -149,7 +161,7 @@ impl Server {
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
 
         let banner = Banner::show(format!("Zenview: „{peer_name}“ ist mit diesem PC verbunden"));
-        let mut injector = Injector::new(mon.rect);
+        let mut injector = Injector::new(mon.rect, st.allow_input, st.allow_gamepad);
         let crypto = Arc::new(MediaCrypto::new(&MediaKeys::derive(&est.handshake_hash), Role::Host));
 
         let stop = Arc::new(AtomicBool::new(false));

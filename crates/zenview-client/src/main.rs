@@ -55,7 +55,11 @@ mod app {
         zenview-client pair <host[:port]> <PIN>      Host koppeln (am Host: zenview-host --pair)\n\
         zenview-client devices                        gekoppelte Hosts anzeigen\n\
         zenview-client unpair <name>                  Host entfernen\n\
-        zenview-client connect <name|host[:port]> [--monitor N] [--fps N] [--bitrate kbps] [--vsync]\n\n\
+        zenview-client connect <name|host[:port]> [--monitor N] [--fps N] [--bitrate Mbit/s]\n\
+                               [--resolution native|<Höhe>] [--vsync] [--fullscreen] [--capture-mouse]\n\
+        zenview-client settings                  Einstellungen anzeigen\n\
+        zenview-client settings set <schlüssel> <wert>   Einstellung ändern (Flags überschreiben sie nur einmalig)\n\
+        zenview-client settings reset            auf Standard zurücksetzen\n\n\
         Tastenkürzel im Stream-Fenster:\n\
           Strg+Alt+M  Maus fangen/lösen (Spielmodus, relative Mausbewegung)\n\
           Strg+Alt+F  Vollbild\n\
@@ -86,13 +90,43 @@ mod app {
                 println!("{}", if store.remove_peer(n)? { "Entfernt." } else { "Nicht gefunden." });
                 Ok(())
             }
+            Some("settings") => {
+                use zenview_proto::settings::{print_entries, ClientSettings};
+                let mut st = ClientSettings::load()?;
+                match args.get(1).map(String::as_str) {
+                    Some("set") => {
+                        let (Some(k), Some(v)) = (args.get(2), args.get(3)) else { bail!("settings set <schlüssel> <wert>") };
+                        st.set(k, v)?;
+                        st.save()?;
+                        println!("Gespeichert: {k} = {v}");
+                    }
+                    Some("reset") => {
+                        ClientSettings::default().save()?;
+                        println!("Einstellungen zurückgesetzt.");
+                    }
+                    _ => {
+                        println!("Client-Einstellungen ({}):", zenview_proto::store::config_dir().join("client-settings.json").display());
+                        print_entries(&st.entries());
+                    }
+                }
+                Ok(())
+            }
             Some("connect") => {
+                use zenview_proto::settings::ClientSettings;
                 let target = args.get(1).ok_or_else(|| anyhow!("{HELP}"))?.clone();
-                let monitor: u8 = value("--monitor").and_then(|v| v.parse().ok()).unwrap_or(0);
-                let fps: u8 = value("--fps").and_then(|v| v.parse().ok()).unwrap_or(60);
-                let bitrate: u32 = value("--bitrate").and_then(|v| v.parse().ok()).unwrap_or(30_000);
-                let vsync = args.iter().any(|a| a == "--vsync");
-                connect_and_run(store, &target, monitor, fps, bitrate, vsync)
+                // Gespeicherte Einstellungen, einmalig überschreibbar per Flag.
+                let mut st = ClientSettings::load()?;
+                for (flag, key) in [("--monitor", "monitor"), ("--fps", "fps"), ("--bitrate", "bitrate_mbps"), ("--resolution", "resolution_height")] {
+                    if let Some(v) = value(flag) {
+                        st.set(key, &v)?;
+                    }
+                }
+                for (flag, key) in [("--vsync", "vsync"), ("--fullscreen", "fullscreen"), ("--capture-mouse", "capture_mouse_on_connect")] {
+                    if args.iter().any(|a| a == flag) {
+                        st.set(key, "an")?;
+                    }
+                }
+                connect_and_run(store, &target, st)
             }
             _ => {
                 println!("{HELP}");
@@ -101,7 +135,7 @@ mod app {
         }
     }
 
-    fn connect_and_run(store: Store, target: &str, monitor: u8, fps: u8, bitrate: u32, vsync: bool) -> Result<()> {
+    fn connect_and_run(store: Store, target: &str, cfg: zenview_proto::settings::ClientSettings) -> Result<()> {
         // Ziel bestimmen: Name oder Adresse eines gekoppelten Hosts.
         let peer = store
             .find_by_name(target)
@@ -113,7 +147,7 @@ mod app {
         let keys = store.keys()?;
 
         println!("Verbinde mit '{}' ({addr}) …", peer.name);
-        let conn = net::connect(addr, &host_pub, &keys, ClientHello { name: store.name().to_string(), monitor, max_fps: fps, bitrate_kbps: bitrate })?;
+        let conn = net::connect(addr, &host_pub, &keys, ClientHello { name: store.name().to_string(), monitor: cfg.monitor, max_fps: cfg.fps, bitrate_kbps: cfg.bitrate_mbps * 1000, target_height: cfg.resolution_height })?;
         let s = conn.welcome.stream.clone();
         println!("Verbunden. Host-Monitore:");
         for m in &conn.welcome.monitors {
@@ -123,7 +157,7 @@ mod app {
         let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
         event_loop.set_control_flow(ControlFlow::Wait);
         let proxy = event_loop.create_proxy();
-        let mut app = App::new(conn, peer.name.clone(), proxy, vsync);
+        let mut app = App::new(conn, peer.name.clone(), proxy, cfg);
         event_loop.run_app(&mut app)?;
         match app.exit_reason.take() {
             Some(r) => println!("{r}"),
@@ -136,7 +170,7 @@ mod app {
         conn: Option<net::Connection>,
         host_name: String,
         proxy: EventLoopProxy<UserEvent>,
-        vsync: bool,
+        cfg: zenview_proto::settings::ClientSettings,
         window: Option<Window>,
         renderer: Option<Arc<Mutex<Renderer>>>,
         input: Option<Sender<InputEvent>>,
@@ -151,13 +185,13 @@ mod app {
     }
 
     impl App {
-        fn new(conn: net::Connection, host_name: String, proxy: EventLoopProxy<UserEvent>, vsync: bool) -> App {
+        fn new(conn: net::Connection, host_name: String, proxy: EventLoopProxy<UserEvent>, cfg: zenview_proto::settings::ClientSettings) -> App {
             let stream = (conn.welcome.stream.width, conn.welcome.stream.height);
             App {
                 conn: Some(conn),
                 host_name,
                 proxy,
-                vsync,
+                cfg,
                 window: None,
                 renderer: None,
                 input: None,
@@ -238,7 +272,7 @@ mod app {
             };
             let renderer = (|| -> Result<Renderer> {
                 let (dev, ctx) = render::create_device()?;
-                Renderer::new(dev, ctx, hwnd, self.stream, self.win_size, self.vsync)
+                Renderer::new(dev, ctx, hwnd, self.stream, self.win_size, self.cfg.vsync)
             })();
             let renderer = match renderer {
                 Ok(r) => Arc::new(Mutex::new(r)),
@@ -281,6 +315,7 @@ mod app {
                         rtt_us: rtt,
                         proxy: self.proxy.clone(),
                         host_name: self.host_name.clone(),
+                        show_stats: self.cfg.show_stats,
                     };
                     move || net::video_thread(a)
                 })
@@ -290,6 +325,14 @@ mod app {
             self.input = Some(in_tx);
             self.renderer = Some(renderer);
             self.window = Some(window);
+            if self.cfg.fullscreen {
+                if let Some(w) = &self.window {
+                    w.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                }
+            }
+            if self.cfg.capture_mouse_on_connect {
+                self.set_capture(true);
+            }
         }
 
         fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent) {

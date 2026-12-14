@@ -9,6 +9,8 @@ pub struct ClientHello {
     pub monitor: u8,
     pub max_fps: u8,
     pub bitrate_kbps: u32,
+    /// 0 = native Auflösung, sonst gewünschte Höhe (der Host skaliert, nie hochskalieren).
+    pub target_height: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
