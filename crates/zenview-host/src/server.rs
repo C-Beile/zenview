@@ -10,7 +10,7 @@ use zenview_proto::framing::{read_preamble, Mode};
 use zenview_proto::media::{MediaCrypto, KIND_HELLO, KIND_VIDEO};
 use zenview_proto::pairing::{pair_responder, PeerInfo};
 use zenview_proto::session::*;
-use zenview_proto::store::Store;
+use zenview_proto::access::AccessController;
 use zenview_proto::video;
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -25,22 +25,14 @@ pub struct Config {
     pub settings: zenview_proto::settings::HostSettings,
 }
 
-struct PairState {
-    pin: String,
-    expires: Instant,
-    attempts_left: u8,
-}
-
 pub struct Server {
-    store: Mutex<Store>,
-    pairing: Mutex<Option<PairState>>,
-    busy: AtomicBool,
+    access: Arc<AccessController>,
     cfg: Config,
     udp: UdpSocket,
 }
 
 impl Server {
-    pub fn new(store: Store, cfg: Config) -> Result<Arc<Server>> {
+    pub fn new(access: Arc<AccessController>, cfg: Config) -> Result<Arc<Server>> {
         let udp = {
             use socket2::{Domain, Protocol, Socket, Type};
             let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
@@ -49,14 +41,8 @@ impl Server {
             s.bind(&SocketAddr::from(([0, 0, 0, 0], cfg.port)).into())?;
             UdpSocket::from(s)
         };
-        Ok(Arc::new(Server { store: Mutex::new(store), pairing: Mutex::new(None), busy: AtomicBool::new(false), cfg, udp }))
-    }
-
-    /// Öffnet das Koppelfenster (2 Minuten, 3 Versuche) und gibt die PIN zurück.
-    pub fn open_pairing(&self) -> String {
-        let pin = zenview_proto::pairing::random_pin();
-        *self.pairing.lock().unwrap() = Some(PairState { pin: pin.clone(), expires: Instant::now() + Duration::from_secs(120), attempts_left: 3 });
-        pin
+        access.set_hosting_enabled(cfg.settings.hosting_enabled);
+        Ok(Arc::new(Server { access, cfg, udp }))
     }
 
     pub fn serve(self: Arc<Self>) -> Result<()> {
@@ -85,39 +71,17 @@ impl Server {
     }
 
     fn handle_pair(&self, mut stream: TcpStream) -> Result<()> {
-        let pin = {
-            let mut g = self.pairing.lock().unwrap();
-            match g.as_mut() {
-                Some(p) if Instant::now() < p.expires && p.attempts_left > 0 => {
-                    p.attempts_left -= 1;
-                    p.pin.clone()
-                }
-                _ => return Err(anyhow!("Koppeln angefragt, aber kein Koppelfenster offen")),
-            }
-        };
-        let (me_pub, me_name) = {
-            let s = self.store.lock().unwrap();
-            (s.keys()?.public, s.name().to_string())
-        };
-        let client = pair_responder(&mut stream, &pin, &PeerInfo { public: me_pub, name: me_name })?;
-        self.store.lock().unwrap().add_peer(&client.name, &client.public, None)?;
-        *self.pairing.lock().unwrap() = None; // PIN ist verbraucht
+        let pin = self.access.begin_pairing_attempt().map_err(|e| anyhow!("Koppeln abgelehnt: {e}"))?;
+        let me = PeerInfo { public: self.access.keys()?.public, name: self.access.host_name() };
+        let client = pair_responder(&mut stream, &pin, &me, |peer| self.access.approve_pairing(peer))?;
         log::info!("Gerät '{}' erfolgreich gekoppelt.", client.name);
         Ok(())
     }
 
     fn handle_session(self: &Arc<Self>, mut stream: TcpStream) -> Result<()> {
-        if !self.cfg.settings.hosting_enabled {
-            return Err(anyhow!("Hosting ist deaktiviert (Einstellung hosting_enabled)"));
-        }
-        let keys = self.store.lock().unwrap().keys()?;
-        let est = handshake_responder(&mut stream, &keys, |p| self.store.lock().unwrap().is_paired(p))?;
-        if self.busy.swap(true, Ordering::SeqCst) {
-            return Err(anyhow!("bereits eine aktive Sitzung"));
-        }
-        let r = self.run_session(stream, est);
-        self.busy.store(false, Ordering::SeqCst);
-        r
+        let keys = self.access.keys()?;
+        let est = handshake_responder(&mut stream, &keys, |p| self.access.is_known_active(p))?;
+        self.run_session(stream, est)
     }
 
     fn run_session(self: &Arc<Self>, stream: TcpStream, est: Established) -> Result<()> {
@@ -128,7 +92,24 @@ impl Server {
             ClientMsg::Hello(h) => h,
             _ => return Err(anyhow!("erwartete Hello")),
         };
-        let peer_name = self.store.lock().unwrap().peers().iter().find(|p| hex_eq(&p.public, &est.peer_public)).map(|p| p.name.clone()).unwrap_or(hello.name.clone());
+
+        // Zugriffsprüfung (ggf. mit Rückfrage am Host) und Sitzungsplatz.
+        let reject = |reason: String| -> Result<()> {
+            let _ = tx.lock().unwrap().send(&HostMsg::Bye(reason.clone()));
+            Err(anyhow!("Sitzung abgelehnt: {reason}"))
+        };
+        if !self.access.hosting_enabled() {
+            return reject("Der Host nimmt gerade keine Verbindungen an".into());
+        }
+        let auth = match self.access.authorize_session(&est.peer_public) {
+            Ok(a) => a,
+            Err(r) => return reject(r),
+        };
+        let guard = match self.access.begin_session(&auth) {
+            Ok(g) => g,
+            Err(r) => return reject(r),
+        };
+        let peer_name = format!("{} ({})", auth.friend, auth.device);
         log::info!("Sitzung mit '{peer_name}' (Monitor {}, {} fps, {} kbit/s)", hello.monitor, hello.max_fps, hello.bitrate_kbps);
 
         let monitors = gfx::enumerate_monitors()?;
@@ -151,7 +132,7 @@ impl Server {
         let encoder = Encoder::new(&dev, &conv.nv12, w, h, fps, bitrate)?;
 
         let welcome = Welcome {
-            host_name: self.store.lock().unwrap().name().to_string(),
+            host_name: self.access.host_name(),
             monitors: monitors
                 .iter()
                 .map(|m| MonitorInfo { index: m.index, name: m.name.clone(), width: m.width(), height: m.height(), refresh_hz: m.refresh_hz })
@@ -161,7 +142,7 @@ impl Server {
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
 
         let banner = Banner::show(format!("Zenview: „{peer_name}“ ist mit diesem PC verbunden"));
-        let mut injector = Injector::new(mon.rect, st.allow_input, st.allow_gamepad);
+        let mut injector = Injector::new(mon.rect, st.allow_input && auth.allow_input, st.allow_gamepad && auth.allow_gamepad);
         let crypto = Arc::new(MediaCrypto::new(&MediaKeys::derive(&est.handshake_hash), Role::Host));
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -214,8 +195,8 @@ impl Server {
         rx.set_read_timeout(Some(Duration::from_millis(500)))?;
         let mut last_msg = Instant::now();
         let result: Result<()> = loop {
-            if banner.disconnect_requested.load(Ordering::SeqCst) {
-                let _ = tx.lock().unwrap().send(&HostMsg::Bye("Am Host getrennt".into()));
+            if guard.kicked.load(Ordering::SeqCst) || banner.disconnect_requested.load(Ordering::SeqCst) {
+                let _ = tx.lock().unwrap().send(&HostMsg::Bye("Vom Host getrennt".into()));
                 break Ok(());
             }
             if video.is_finished() {
@@ -252,13 +233,10 @@ impl Server {
         let _ = udp_rx.join();
         injector.release_all();
         drop(banner);
+        drop(guard);
         log::info!("Sitzung mit '{peer_name}' beendet.");
         result
     }
-}
-
-fn hex_eq(hex: &str, key: &[u8; 32]) -> bool {
-    hex::decode(hex).map(|v| v == key).unwrap_or(false)
 }
 
 struct VideoCtx {

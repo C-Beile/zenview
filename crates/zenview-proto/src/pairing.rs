@@ -60,8 +60,10 @@ pub fn pair_initiator<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo) -> R
     open(&k, 2, &reply)
 }
 
-/// Host-Seite. Gibt die Daten des Clients zurück (Aufrufer speichert sie).
-pub fn pair_responder<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo) -> Result<PeerInfo> {
+/// Host-Seite. `approve` wird erst aufgerufen, wenn die PIN stimmt; es entscheidet (ggf. nach
+/// Rückfrage am Host), ob und unter welchem Besitzer das Gerät aufgenommen wird. Nur bei `true`
+/// erhält der Client die Daten des Hosts.
+pub fn pair_responder<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo, approve: impl FnOnce(&PeerInfo) -> bool) -> Result<PeerInfo> {
     let (state, out) = start(pin);
     let inbound = read_frame(s)?;
     write_frame(s, &out)?;
@@ -69,6 +71,9 @@ pub fn pair_responder<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo) -> R
     let k = derive(&key);
     let hello = read_frame(s)?;
     let peer = open(&k, 1, &hello)?; // schlägt bei falscher PIN fehl
+    if !approve(&peer) {
+        return Err(Error::PairingFailed);
+    }
     write_frame(s, &seal(&k, 2, me)?)?;
     Ok(peer)
 }

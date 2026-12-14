@@ -3,62 +3,19 @@
 use crate::decode::{self, Decoder};
 use crate::render::Renderer;
 use crate::UserEvent;
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::Result;
 use zenview_proto::control::*;
-use zenview_proto::framing::{write_preamble, Mode};
 use zenview_proto::media::{MediaCrypto, KIND_HELLO, KIND_VIDEO};
-use zenview_proto::pairing::{pair_initiator, PeerInfo};
 use zenview_proto::session::*;
-use zenview_proto::store::Store;
 use zenview_proto::video::{Reassembler, FLAG_KEY};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use winit::event_loop::EventLoopProxy;
 
-pub fn resolve(addr: &str) -> Result<SocketAddr> {
-    let with_port = if addr.contains(':') { addr.to_string() } else { format!("{addr}:{}", zenview_proto::DEFAULT_PORT) };
-    with_port.to_socket_addrs()?.next().ok_or_else(|| anyhow!("Adresse '{addr}' nicht auflösbar"))
-}
+pub use zenview_proto::clientnet::{connect, pair, resolve, Connection};
 
-pub fn pair(addr: &str, pin: &str, store: &mut Store) -> Result<String> {
-    let sa = resolve(addr)?;
-    let mut s = TcpStream::connect_timeout(&sa, Duration::from_secs(5)).with_context(|| format!("Verbindung zu {sa} fehlgeschlagen (Host läuft? Firewall?)"))?;
-    s.set_read_timeout(Some(Duration::from_secs(15)))?;
-    write_preamble(&mut s, Mode::Pair)?;
-    let me = PeerInfo { public: store.keys()?.public, name: store.name().to_string() };
-    let host = pair_initiator(&mut s, pin, &me)?;
-    store.add_peer(&host.name, &host.public, Some(sa.to_string()))?;
-    Ok(host.name)
-}
-
-pub struct Connection {
-    pub tx: Arc<Mutex<SecureSender>>,
-    pub rx: SecureReceiver,
-    pub welcome: Welcome,
-    pub est: Established,
-    pub host_addr: SocketAddr,
-}
-
-pub fn connect(addr: SocketAddr, host_pub: &[u8; 32], keys: &Keys, hello: ClientHello) -> Result<Connection> {
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).with_context(|| format!("Verbindung zu {addr} fehlgeschlagen (Host läuft? Firewall?)"))?;
-    s.set_read_timeout(Some(Duration::from_secs(10)))?;
-    write_preamble(&mut s, Mode::Session)?;
-    let est = handshake_initiator(&mut s, keys, host_pub).context("Handshake fehlgeschlagen (Host kennt dieses Gerät nicht? Erneut koppeln)")?;
-    let (mut tx, mut rx) = split(s, &est)?;
-    tx.send(&ClientMsg::Hello(hello))?;
-    match rx.recv::<HostMsg>().context("keine Antwort vom Host")? {
-        HostMsg::Welcome(w) => {
-            rx.set_read_timeout(None)?;
-            Ok(Connection { tx: Arc::new(Mutex::new(tx)), rx, welcome: w, est, host_addr: addr })
-        }
-        HostMsg::Bye(r) => bail!("Host lehnt ab: {r}"),
-        _ => bail!("unerwartete Antwort"),
-    }
-}
-
-/// Empfängt Steuernachrichten vom Host.
 pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Instant, proxy: EventLoopProxy<UserEvent>) {
     loop {
         match rx.recv::<HostMsg>() {

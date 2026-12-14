@@ -15,7 +15,7 @@ fn pair_once(host_pin: &str, client_pin: &str) -> (crate::Result<PeerInfo>, crat
     let t = thread::spawn(move || {
         let (mut s, _) = l.accept().unwrap();
         assert_eq!(read_preamble(&mut s).unwrap(), Mode::Pair);
-        pair_responder(&mut s, &host_pin, &PeerInfo { public: [1; 32], name: "Host".into() })
+        pair_responder(&mut s, &host_pin, &PeerInfo { public: [1; 32], name: "Host".into() }, |_| true)
     });
     let mut c = TcpStream::connect(addr).unwrap();
     write_preamble(&mut c, Mode::Pair).unwrap();
@@ -205,4 +205,221 @@ fn video_path_with_loss_reorder_duplicates() {
     }
     assert!(delivered as f32 / sent as f32 > 0.85, "nur {delivered}/{sent} Frames angekommen");
     println!("Frames geliefert: {delivered}/{sent}");
+}
+
+// ---------------------------------------------------------------------------
+// Zugriffssteuerung (Freunde, Geräte, Einladungen, Freigaben)
+
+mod access_tests {
+    use crate::access::*;
+    use crate::pairing::PeerInfo;
+    use crate::store::Store;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    fn controller(tag: &str, mode: ApprovalMode, timeout_ms: u64) -> (Arc<AccessController>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("zv-access-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::load_or_create_in(&dir, "host").unwrap();
+        (AccessController::with_timeout(store, mode, Duration::from_millis(timeout_ms)), dir)
+    }
+
+    fn peer(b: u8, name: &str) -> PeerInfo {
+        PeerInfo { public: [b; 32], name: name.into() }
+    }
+
+    fn pair(ac: &Arc<AccessController>, friend: &str, p: &PeerInfo) -> bool {
+        ac.create_invite(friend, Duration::from_secs(60)).unwrap();
+        ac.begin_pairing_attempt().unwrap();
+        ac.approve_pairing(p)
+    }
+
+    #[test]
+    fn friend_can_only_use_own_registered_devices() {
+        let (ac, dir) = controller("own", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Annas Laptop")));
+        assert!(ac.is_known_active(&[1; 32]));
+        assert!(!ac.is_known_active(&[9; 32]), "unbekanntes Gerät darf nicht durch");
+        let a = ac.authorize_session(&[1; 32]).unwrap();
+        assert_eq!((a.friend.as_str(), a.device.as_str()), ("Anna", "Annas Laptop"));
+        assert!(ac.authorize_session(&[9; 32]).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn device_limit_and_single_owner() {
+        let (ac, dir) = controller("limit", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        assert!(pair(&ac, "Anna", &peer(2, "Handy")));
+        // Standard: höchstens 2 Geräte → keine dritte Einladung möglich.
+        assert!(ac.create_invite("Anna", Duration::from_secs(60)).is_err());
+        // Ein Gerät, das schon Anna gehört, kann nicht Ben zugeordnet werden.
+        ac.create_invite("Ben", Duration::from_secs(60)).unwrap();
+        ac.begin_pairing_attempt().unwrap();
+        assert!(!ac.approve_pairing(&peer(1, "Laptop")), "Gerät von Anna darf nicht zu Ben wechseln");
+        let snap = ac.snapshot();
+        assert_eq!(snap.friends.iter().find(|f| f.name == "Anna").unwrap().devices.len(), 2);
+        assert_eq!(snap.friends.iter().find(|f| f.name == "Ben").unwrap().devices.len(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn invite_pin_is_limited_and_single_use() {
+        let (ac, dir) = controller("pin", ApprovalMode::Auto, 500);
+        let inv = ac.create_invite("Anna", Duration::from_secs(60)).unwrap();
+        assert_eq!(inv.pin.len(), 6);
+        assert!(ac.begin_pairing_attempt().is_ok());
+        assert!(ac.approve_pairing(&peer(1, "Laptop")));
+        // PIN ist verbraucht
+        assert!(ac.begin_pairing_attempt().is_err());
+        // abgelaufene Einladung
+        ac.create_invite("Ben", Duration::from_millis(1)).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(ac.begin_pairing_attempt().is_err());
+        assert!(ac.snapshot().invite.is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn blocking_device_and_friend() {
+        let (ac, dir) = controller("block", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        ac.set_device_blocked(&hex::encode([1u8; 32]), true).unwrap();
+        assert!(!ac.is_known_active(&[1; 32]));
+        assert!(ac.authorize_session(&[1; 32]).is_err());
+        ac.set_device_blocked(&hex::encode([1u8; 32]), false).unwrap();
+        assert!(ac.authorize_session(&[1; 32]).is_ok());
+        ac.update_friend("Anna", |f| f.blocked = true).unwrap();
+        assert!(ac.authorize_session(&[1; 32]).is_err());
+        assert!(ac.create_invite("Anna", Duration::from_secs(5)).is_err());
+        ac.remove_friend("Anna").unwrap();
+        assert!(!ac.is_known_active(&[1; 32]));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn single_session_and_kick() {
+        let (ac, dir) = controller("session", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        assert!(pair(&ac, "Anna", &peer(2, "Handy")));
+        let a1 = ac.authorize_session(&[1; 32]).unwrap();
+        let a2 = ac.authorize_session(&[2; 32]).unwrap();
+        let g1 = ac.begin_session(&a1).unwrap();
+        let err = ac.begin_session(&a2).err().unwrap();
+        assert!(err.contains("Anna") && err.contains("Laptop"), "{err}");
+        assert_eq!(ac.snapshot().session.unwrap().device, "Laptop");
+        // Sperren des verbundenen Geräts beendet die Sitzung (Flag wird gesetzt).
+        assert!(!g1.kicked.load(std::sync::atomic::Ordering::SeqCst));
+        ac.set_device_blocked(&hex::encode([1u8; 32]), true).unwrap();
+        assert!(g1.kicked.load(std::sync::atomic::Ordering::SeqCst));
+        drop(g1);
+        assert!(ac.snapshot().session.is_none());
+        assert!(ac.begin_session(&a2).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn host_must_approve_new_devices_in_ask_mode() {
+        let (ac, dir) = controller("ask", ApprovalMode::Ask, 3000);
+        ac.create_invite("Anna", Duration::from_secs(60)).unwrap();
+        ac.begin_pairing_attempt().unwrap();
+        let ac2 = ac.clone();
+        let t = std::thread::spawn(move || ac2.approve_pairing(&peer(1, "Laptop")));
+        // Host sieht die Anfrage und erlaubt sie.
+        let id = loop {
+            if let Some(p) = ac.snapshot().pending.first() {
+                assert_eq!((p.friend.as_str(), p.device.as_str()), ("Anna", "Laptop"));
+                break p.id;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(ac.decide(id, true));
+        assert!(t.join().unwrap());
+        assert!(ac.is_known_active(&[1; 32]));
+
+        // Ablehnung
+        ac.create_invite("Ben", Duration::from_secs(60)).unwrap();
+        ac.begin_pairing_attempt().unwrap();
+        let ac2 = ac.clone();
+        let t = std::thread::spawn(move || ac2.approve_pairing(&peer(2, "PC")));
+        let id = loop {
+            if let Some(p) = ac.snapshot().pending.first() {
+                break p.id;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        ac.decide(id, false);
+        assert!(!t.join().unwrap());
+        assert!(!ac.is_known_active(&[2; 32]));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unanswered_requests_time_out_as_denied() {
+        let (ac, dir) = controller("timeout", ApprovalMode::Ask, 150);
+        ac.create_invite("Anna", Duration::from_secs(60)).unwrap();
+        ac.begin_pairing_attempt().unwrap();
+        assert!(!ac.approve_pairing(&peer(1, "Laptop")), "ohne Antwort muss abgelehnt werden");
+        assert!(ac.snapshot().pending.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ask_each_time_applies_to_connections() {
+        let (ac, dir) = controller("connect", ApprovalMode::Ask, 3000);
+        // Gerät direkt registrieren (ohne Rückfrage), dann "jedes Mal fragen" aktivieren.
+        ac.set_mode(ApprovalMode::Auto);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        ac.update_friend("Anna", |f| f.ask_each_time = true).unwrap();
+        ac.set_mode(ApprovalMode::Ask);
+        let ac2 = ac.clone();
+        let t = std::thread::spawn(move || ac2.authorize_session(&[1; 32]));
+        let id = loop {
+            if let Some(p) = ac.snapshot().pending.first() {
+                break p.id;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        ac.decide(id, true);
+        assert!(t.join().unwrap().is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn permissions_follow_friend_policy() {
+        let (ac, dir) = controller("perm", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        ac.update_friend("Anna", |f| {
+            f.allow_input = false;
+            f.allow_gamepad = false;
+            f.max_devices = 99; // wird auf 10 begrenzt
+        })
+        .unwrap();
+        let a = ac.authorize_session(&[1; 32]).unwrap();
+        assert!(!a.allow_input && !a.allow_gamepad);
+        assert_eq!(ac.snapshot().friends[0].max_devices, 10);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn invalid_names_rejected() {
+        let (ac, dir) = controller("names", ApprovalMode::Auto, 500);
+        assert!(ac.create_invite("", Duration::from_secs(5)).is_err());
+        assert!(ac.create_invite("   ", Duration::from_secs(5)).is_err());
+        assert!(ac.create_invite("a\nb", Duration::from_secs(5)).is_err());
+        assert!(ac.create_invite(&"x".repeat(40), Duration::from_secs(5)).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn store_persists_friends_and_devices() {
+        let (ac, dir) = controller("persist", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        drop(ac);
+        let s = Store::load_or_create_in(&dir, "host").unwrap();
+        assert!(s.is_paired(&[1; 32]));
+        assert_eq!(s.friends().len(), 1);
+        assert_eq!(s.devices_of("anna").len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

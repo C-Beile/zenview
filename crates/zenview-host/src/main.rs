@@ -7,20 +7,8 @@ fn main() {
 }
 
 #[cfg(windows)]
-mod banner;
-#[cfg(windows)]
-mod gfx;
-#[cfg(windows)]
-mod input;
-#[cfg(windows)]
-mod nvenc;
-#[cfg(windows)]
-mod nvenc_sys;
-#[cfg(windows)]
-mod server;
-
-#[cfg(windows)]
 fn main() -> anyhow::Result<()> {
+    use zenview_host::{gfx, server};
     use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
@@ -37,7 +25,7 @@ fn main() -> anyhow::Result<()> {
         println!(
             "Zenview Host\n\n\
              Aufruf: zenview-host [Optionen]\n\
-               --pair              Koppelfenster öffnen (zeigt PIN, 2 Minuten gültig)\n\
+               --pair <Freund>     Einladung für einen Freund erzeugen (zeigt PIN, 2 Minuten gültig)\n\
                --port <n>          Port für TCP+UDP (Standard {})\n\
                --list-monitors     Monitore anzeigen und beenden\n\
                --list-devices      gekoppelte Geräte anzeigen und beenden\n\
@@ -73,25 +61,33 @@ fn main() -> anyhow::Result<()> {
         print_entries(&settings.entries());
         return Ok(());
     }
-    let mut store = zenview_proto::store::Store::load_or_create("host")?;
+    use zenview_proto::access::{AccessController, ApprovalMode};
+    let access = AccessController::new(zenview_proto::store::Store::load_or_create("host")?, ApprovalMode::Auto);
     if flag("--list-devices") {
-        println!("Dieser Host: {}", store.name());
-        for p in store.peers() {
-            println!("  gekoppelt: {}  ({}…)", p.name, &p.public[..12]);
+        let snap = access.snapshot();
+        println!("Dieser Host: {}", snap.host_name);
+        for f in &snap.friends {
+            println!("  Freund {}{}", f.name, if f.blocked { "  [gesperrt]" } else { "" });
+            for d in &f.devices {
+                println!("    Gerät {}  ({}…){}", d.name, &d.id[..12.min(d.id.len())], if d.blocked { "  [gesperrt]" } else { "" });
+            }
         }
         return Ok(());
     }
     if let Some(name) = value("--unpair") {
-        println!("{}", if store.remove_peer(&name)? { "Gerät entfernt." } else { "Gerät nicht gefunden." });
+        let id = access.snapshot().friends.iter().flat_map(|f| f.devices.iter()).find(|d| d.name == name).map(|d| d.id.clone());
+        let ok = match id { Some(id) => access.remove_device(&id)?, None => false };
+        println!("{}", if ok { "Gerät entfernt." } else { "Gerät nicht gefunden." });
         return Ok(());
     }
 
     let port: u16 = value("--port").and_then(|v| v.parse().ok()).unwrap_or(settings.port);
     let parity: u8 = value("--fec").and_then(|v| v.parse().ok()).unwrap_or(settings.fec_percent);
-    let server = server::Server::new(store, server::Config { port, parity_pct: parity, settings })?;
-    if flag("--pair") {
-        let pin = server.open_pairing();
-        println!("\n  Koppel-PIN: {pin}   (2 Minuten gültig, 3 Versuche)\n  Auf dem Client:  zenview-client pair <diese-IP>:{port} {pin}\n");
+    let server = server::Server::new(access.clone(), server::Config { port, parity_pct: parity, settings })?;
+    if let Some(friend) = value("--pair") {
+        let inv = access.create_invite(&friend, std::time::Duration::from_secs(120))?;
+        println!("\n  Einladung für „{friend}“: PIN {}   (2 Minuten gültig, 3 Versuche)\n  Auf dem Client:  zenview-client pair <diese-IP>:{port} {}\n", inv.pin, inv.pin);
     }
     server.serve()
 }
+

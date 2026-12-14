@@ -3,12 +3,15 @@
 //!
 //! Dieser Crate enthält keinen Windows-Code und wird in CI auf Linux getestet.
 
+pub mod access;
+pub mod clientnet;
 pub mod control;
 pub mod cursor;
 pub mod error;
 pub mod framing;
 pub mod media;
 pub mod pairing;
+pub mod protect;
 pub mod session;
 pub mod settings;
 pub mod store;
