@@ -1,0 +1,105 @@
+//! Steuernachrichten (über den verschlüsselten TCP-Kanal, postcard-serialisiert).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ClientHello {
+    pub name: String,
+    /// Index des gewünschten Host-Monitors.
+    pub monitor: u8,
+    pub max_fps: u8,
+    pub bitrate_kbps: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct MonitorInfo {
+    pub index: u8,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub refresh_hz: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct StreamInfo {
+    pub monitor: u8,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u8,
+    pub bitrate_kbps: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Welcome {
+    pub host_name: String,
+    pub monitors: Vec<MonitorInfo>,
+    pub stream: StreamInfo,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+    X1,
+    X2,
+}
+
+/// Zustand eines Xbox-360-kompatiblen Gamepads (XUSB-Layout).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GamepadState {
+    pub index: u8,
+    /// XUSB-Buttonmaske (DPAD, START, BACK, Thumbs, Schultertasten, A/B/X/Y).
+    pub buttons: u16,
+    pub left_trigger: u8,
+    pub right_trigger: u8,
+    pub lx: i16,
+    pub ly: i16,
+    pub rx: i16,
+    pub ry: i16,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub enum InputEvent {
+    /// Absolute Position, normalisiert 0..1 innerhalb des gestreamten Monitors.
+    MouseAbs { x: f32, y: f32 },
+    /// Relative Bewegung (Spielmodus mit gefangener Maus).
+    MouseRel { dx: i32, dy: i32 },
+    MouseButton { button: MouseButton, down: bool },
+    /// Rad in Einheiten von 1/120 Raststufe (Windows-WHEEL_DELTA).
+    Wheel { dx: i32, dy: i32 },
+    /// Hardware-Scancode (Set 1), `extended` = E0-Präfix.
+    Key { scancode: u16, extended: bool, down: bool },
+    Gamepad(GamepadState),
+    /// Alle gedrückten Tasten/Buttons loslassen (z. B. bei Fokusverlust).
+    ReleaseAll,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct CursorShape {
+    pub width: u32,
+    pub height: u32,
+    pub hot_x: u32,
+    pub hot_y: u32,
+    /// BGRA, nicht vormultipliziert, width*height*4 Bytes.
+    pub bgra: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub enum ClientMsg {
+    Hello(ClientHello),
+    Input(InputEvent),
+    /// Client hat Bilder verloren und braucht ein neues Keyframe.
+    RequestIdr,
+    Ping(u64),
+    Bye,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub enum HostMsg {
+    Welcome(Welcome),
+    Pong(u64),
+    CursorShape(CursorShape),
+    CursorVisible(bool),
+    Bye(String),
+}

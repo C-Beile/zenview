@@ -1,0 +1,4 @@
+# Portable Builds: C-Laufzeit statisch einbinden, damit auf dem Zielrechner weder
+# ein VC++-Redistributable noch Administratorrechte nötig sind.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

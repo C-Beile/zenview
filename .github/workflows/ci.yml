@@ -1,0 +1,26 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  protokoll-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p zenview-proto
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --workspace
+      - name: Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist/Zenview | Out-Null
+          Copy-Item target/release/zenview-host.exe, target/release/zenview-client.exe dist/Zenview/
+          Copy-Item README.md, THIRD_PARTY.md dist/Zenview/
+          Compress-Archive dist/Zenview Zenview-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zenview-portable
+          path: Zenview-portable.zip

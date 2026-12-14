@@ -1,0 +1,24 @@
+//! Zenview-Protokoll: alles, was Host und Client gemeinsam brauchen und
+//! plattformunabhängig ist (Krypto, Koppeln, Paketierung, FEC, Steuernachrichten).
+//!
+//! Dieser Crate enthält keinen Windows-Code und wird in CI auf Linux getestet.
+
+pub mod control;
+pub mod cursor;
+pub mod error;
+pub mod framing;
+pub mod media;
+pub mod pairing;
+pub mod session;
+pub mod store;
+pub mod video;
+
+pub use error::{Error, Result};
+
+/// Protokollversion. Wird im Verbindungs-Preamble geprüft.
+pub const PROTOCOL_VERSION: u8 = 1;
+/// Standard-Port (TCP für Steuerung, UDP für Medien).
+pub const DEFAULT_PORT: u16 = 47990;
+
+#[cfg(test)]
+mod tests;
