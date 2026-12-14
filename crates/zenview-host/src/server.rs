@@ -6,11 +6,10 @@ use crate::input::Injector;
 use crate::nvenc::Encoder;
 use anyhow::{anyhow, Result};
 use zenview_proto::control::*;
-use zenview_proto::framing::{read_preamble, Mode};
 use zenview_proto::media::{MediaCrypto, KIND_HELLO, KIND_VIDEO};
-use zenview_proto::pairing::{pair_responder, PeerInfo};
 use zenview_proto::session::*;
 use zenview_proto::access::AccessController;
+use zenview_proto::hostnet::{self, Accepted, Admitted};
 use zenview_proto::video;
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -61,53 +60,25 @@ impl Server {
         Ok(())
     }
 
-    fn handle(self: &Arc<Self>, mut stream: TcpStream) -> Result<()> {
-        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-        stream.set_nodelay(true)?;
-        match read_preamble(&mut stream)? {
-            Mode::Pair => self.handle_pair(stream),
-            Mode::Session => self.handle_session(stream),
+    fn handle(self: &Arc<Self>, stream: TcpStream) -> Result<()> {
+        match hostnet::accept(stream, &self.access)? {
+            Accepted::Paired(name) => {
+                log::info!("Gerät '{name}' erfolgreich gekoppelt.");
+                Ok(())
+            }
+            Accepted::Session(stream, est) => self.run_session(stream, est),
         }
-    }
-
-    fn handle_pair(&self, mut stream: TcpStream) -> Result<()> {
-        let pin = self.access.begin_pairing_attempt().map_err(|e| anyhow!("Koppeln abgelehnt: {e}"))?;
-        let me = PeerInfo { public: self.access.keys()?.public, name: self.access.host_name() };
-        let client = pair_responder(&mut stream, &pin, &me, |peer| self.access.approve_pairing(peer))?;
-        log::info!("Gerät '{}' erfolgreich gekoppelt.", client.name);
-        Ok(())
-    }
-
-    fn handle_session(self: &Arc<Self>, mut stream: TcpStream) -> Result<()> {
-        let keys = self.access.keys()?;
-        let est = handshake_responder(&mut stream, &keys, |p| self.access.is_known_active(p))?;
-        self.run_session(stream, est)
     }
 
     fn run_session(self: &Arc<Self>, stream: TcpStream, est: Established) -> Result<()> {
         let (tx, mut rx) = split(stream, &est)?;
         let tx = Arc::new(Mutex::new(tx));
         rx.set_read_timeout(Some(Duration::from_secs(10)))?;
-        let hello = match rx.recv::<ClientMsg>()? {
-            ClientMsg::Hello(h) => h,
-            _ => return Err(anyhow!("erwartete Hello")),
-        };
 
         // Zugriffsprüfung (ggf. mit Rückfrage am Host) und Sitzungsplatz.
-        let reject = |reason: String| -> Result<()> {
-            let _ = tx.lock().unwrap().send(&HostMsg::Bye(reason.clone()));
-            Err(anyhow!("Sitzung abgelehnt: {reason}"))
-        };
-        if !self.access.hosting_enabled() {
-            return reject("Der Host nimmt gerade keine Verbindungen an".into());
-        }
-        let auth = match self.access.authorize_session(&est.peer_public) {
-            Ok(a) => a,
-            Err(r) => return reject(r),
-        };
-        let guard = match self.access.begin_session(&auth) {
-            Ok(g) => g,
-            Err(r) => return reject(r),
+        let Admitted { hello, auth, guard } = {
+            let mut t = tx.lock().unwrap();
+            hostnet::admit(&self.access, &mut t, &mut rx, &est)?
         };
         let peer_name = format!("{} ({})", auth.friend, auth.device);
         log::info!("Sitzung mit '{peer_name}' (Monitor {}, {} fps, {} kbit/s)", hello.monitor, hello.max_fps, hello.bitrate_kbps);

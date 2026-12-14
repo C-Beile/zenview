@@ -1,0 +1,213 @@
+//! zenview – die portable Anwendung: Oberfläche + Host + Stream-Client in einer Datei.
+//!
+//! * ohne Argumente: startet (oder öffnet) die Oberfläche; Hosten läuft im Hintergrund mit
+//! * `connect <Host>`: Stream-Fenster (wird von der Oberfläche als Unterprozess gestartet)
+//! * Linux: nur Oberfläche zum Testen (Hosten/Streamen gibt es nur unter Windows)
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+use zenview_proto::access::{AccessController, ApprovalMode};
+use zenview_proto::settings::HostSettings;
+use zenview_proto::store::{config_dir, Store};
+
+#[derive(Serialize, Deserialize)]
+struct UiInfo {
+    port: u16,
+    token: String,
+    pid: u32,
+}
+
+fn ui_json() -> PathBuf {
+    config_dir().join("ui.json")
+}
+
+/// Zeigt einen Fehler dem Nutzer (die App hat keine Konsole).
+fn show_error(msg: &str) {
+    log::error!("{msg}");
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (t, m) = (w("Zenview"), w(msg));
+        unsafe {
+            MessageBoxW(None, PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_OK | MB_ICONERROR);
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("{msg}");
+}
+
+fn init_logging() {
+    let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
+    b.format_timestamp_millis();
+    let _ = std::fs::create_dir_all(config_dir());
+    let path = config_dir().join("zenview.log");
+    if std::fs::metadata(&path).map(|m| m.len() > 2_000_000).unwrap_or(false) {
+        let _ = std::fs::rename(&path, config_dir().join("zenview.old.log"));
+    }
+    if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        b.target(env_logger::Target::Pipe(Box::new(f)));
+    }
+    let _ = b.try_init();
+}
+
+struct AppBackend {
+    port: u16,
+    host: bool,
+    quit_tx: Sender<()>,
+}
+
+impl zenview_ui::Backend for AppBackend {
+    fn host_available(&self) -> bool {
+        self.host
+    }
+    fn host_port(&self) -> u16 {
+        self.port
+    }
+    fn connect(&self, host_name: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let mut child = std::process::Command::new(exe).arg("connect").arg(host_name).spawn().map_err(|e| format!("Stream-Fenster konnte nicht gestartet werden: {e}"))?;
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = host_name;
+            Err("Streamen ist nur unter Windows möglich (hier läuft nur die Oberfläche zum Testen).".into())
+        }
+    }
+    fn quit(&self) {
+        let _ = self.quit_tx.send(());
+    }
+}
+
+/// Öffnet die Oberfläche als schlankes App-Fenster (Edge/Chrome), sonst im Standardbrowser.
+fn open_window(url: &str) {
+    #[cfg(windows)]
+    {
+        let data = config_dir().join("webview");
+        let pf = [std::env::var("ProgramFiles(x86)"), std::env::var("ProgramFiles"), std::env::var("LocalAppData")];
+        let rel = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"];
+        for r in rel {
+            for base in pf.iter().flatten() {
+                let p = PathBuf::from(base).join(r);
+                if p.exists() {
+                    let res = std::process::Command::new(&p)
+                        .arg(format!("--app={url}"))
+                        .arg(format!("--user-data-dir={}", data.display()))
+                        .args(["--no-first-run", "--no-default-browser-check", "--window-size=1040,820"])
+                        .spawn();
+                    if res.is_ok() {
+                        return;
+                    }
+                }
+            }
+        }
+        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        println!("Zenview-Oberfläche: {url}");
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    init_logging();
+
+    // Stream-Fenster / Kommandozeilen-Client
+    #[cfg(windows)]
+    if matches!(args.first().map(String::as_str), Some("connect" | "pair" | "devices" | "unpair" | "settings")) {
+        if let Err(e) = zenview_client::run_cli() {
+            show_error(&format!("Verbindung fehlgeschlagen:\n\n{e:#}"));
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if let Err(e) = run_app(&args) {
+        show_error(&format!("Zenview konnte nicht starten:\n\n{e:#}"));
+        std::process::exit(1);
+    }
+}
+
+fn run_app(args: &[String]) -> anyhow::Result<()> {
+    let no_window = args.iter().any(|a| a == "--no-window");
+    let ui_port: u16 = std::env::var("ZENVIEW_UI_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+
+    // Läuft schon eine Instanz? Dann nur das Fenster öffnen.
+    if let Ok(raw) = std::fs::read(ui_json()) {
+        if let Ok(info) = serde_json::from_slice::<UiInfo>(&raw) {
+            let addr: SocketAddr = ([127, 0, 0, 1], info.port).into();
+            if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok() {
+                if !no_window {
+                    open_window(&format!("http://127.0.0.1:{}/#{}", info.port, info.token));
+                }
+                return Ok(());
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+
+    let hs = HostSettings::load()?;
+    let mode = if hs.confirm_new_devices { ApprovalMode::Ask } else { ApprovalMode::Auto };
+    let access = AccessController::new(Store::load_or_create("host")?, mode);
+    access.set_hosting_enabled(hs.hosting_enabled);
+
+    let (quit_tx, quit_rx) = channel::<()>();
+    let host_ok = cfg!(windows);
+    let backend = Arc::new(AppBackend { port: hs.port, host: host_ok, quit_tx });
+    let running = zenview_ui::start(access.clone(), Store::load_or_create("client")?, backend, ui_port).map_err(|e| anyhow::anyhow!(e))?;
+
+    std::fs::write(ui_json(), serde_json::to_vec(&UiInfo { port: running.port, token: running.token.clone(), pid: std::process::id() })?)?;
+    log::info!("Oberfläche auf Port {} (Konfiguration: {})", running.port, config_dir().display());
+
+    #[cfg(windows)]
+    {
+        let cfg = zenview_host::server::Config { port: hs.port, parity_pct: hs.fec_percent, settings: hs };
+        match zenview_host::server::Server::new(access.clone(), cfg) {
+            Ok(server) => {
+                std::thread::Builder::new().name("host".into()).spawn(move || {
+                    if let Err(e) = server.serve() {
+                        log::error!("Host-Server beendet: {e:#}");
+                    }
+                })?;
+            }
+            Err(e) => {
+                // z. B. Port belegt – Oberfläche läuft trotzdem, Verbinden geht weiter.
+                log::error!("Host konnte nicht starten: {e:#}");
+                show_error(&format!("Hosten ist nicht möglich:\n\n{e:#}\n\nDie Oberfläche und das Verbinden zu anderen Hosts funktionieren weiterhin."));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = &access;
+
+    if no_window {
+        println!("Zenview-Oberfläche: {}", running.url());
+        let _ = std::io::stdout().flush();
+    } else {
+        open_window(&running.url());
+    }
+
+    let _ = quit_rx.recv();
+    let _ = std::fs::remove_file(ui_json());
+    log::info!("Zenview beendet.");
+    Ok(())
+}

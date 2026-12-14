@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p zenview-proto
+      - run: cargo test -p zenview-proto -p zenview-ui
   windows-build:
     runs-on: windows-latest
     steps:
@@ -17,15 +17,15 @@ jobs:
         shell: pwsh
         run: |
           pip install pefile
-          python scripts/check_binaries.py target/release/zenview-host.exe target/release/zenview-client.exe
-      - name: Smoke-Test (Koppeln, Einstellungen)
+          python scripts/check_binaries.py target/release/zenview.exe target/release/zenview-host.exe target/release/zenview-client.exe
+      - name: Smoke-Test (Koppeln, Einstellungen, Oberfläche, Freigabe am Host)
         shell: pwsh
         run: ./scripts/smoke.ps1
       - name: Portable ZIP
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist/Zenview | Out-Null
-          Copy-Item target/release/zenview-host.exe, target/release/zenview-client.exe dist/Zenview/
+          Copy-Item target/release/zenview.exe, target/release/zenview-host.exe, target/release/zenview-client.exe dist/Zenview/
           Copy-Item README.md, THIRD_PARTY.md dist/Zenview/
           Compress-Archive dist/Zenview Zenview-portable.zip
       - uses: actions/upload-artifact@v4

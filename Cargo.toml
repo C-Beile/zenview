@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/zenview-proto", "crates/zenview-host", "crates/zenview-client"]
+members = ["crates/zenview-ui", "crates/zenview-app", "crates/zenview-proto", "crates/zenview-host", "crates/zenview-client"]
 
 [workspace.package]
 version = "0.1.0"

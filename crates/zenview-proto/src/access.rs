@@ -166,6 +166,10 @@ impl AccessController {
         })
     }
 
+    pub fn mode(&self) -> ApprovalMode {
+        *self.mode.lock().unwrap()
+    }
+
     pub fn set_mode(&self, m: ApprovalMode) {
         *self.mode.lock().unwrap() = m;
     }
@@ -296,7 +300,7 @@ impl AccessController {
             }
             (f.name.clone(), p.name.clone(), f.clone())
         };
-        if policy.ask_each_time && *self.mode.lock().unwrap() == ApprovalMode::Ask && !self.wait_for_decision(PendingKind::Connect, &friend, &device) {
+        if policy.ask_each_time && !self.wait_for_decision(PendingKind::Connect, &friend, &device) {
             return Err("Der Host hat die Verbindung nicht erlaubt".into());
         }
         self.store.lock().unwrap().touch_seen(public);

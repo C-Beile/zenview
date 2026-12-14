@@ -9,6 +9,7 @@ pub mod control;
 pub mod cursor;
 pub mod error;
 pub mod framing;
+pub mod hostnet;
 pub mod media;
 pub mod pairing;
 pub mod protect;

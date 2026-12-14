@@ -1,0 +1,336 @@
+//! Zenview-Oberfläche: kleiner lokaler Webserver (nur 127.0.0.1) mit eingebetteter Seite.
+//!
+//! Schutz: zufälliges Token (nur in der URL nach `#`, wird als Header gesendet), Prüfung des
+//! Host-Headers gegen DNS-Rebinding, kein CORS. Andere Programme desselben Nutzers können das
+//! Token nur aus `ui.json` lesen – gegen lokale Schadsoftware im selben Konto schützt das nicht.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io::Read;
+use std::net::UdpSocket;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use zenview_proto::access::{AccessController, ApprovalMode};
+use zenview_proto::clientnet;
+use zenview_proto::settings::{ClientSettings, Entry, HostSettings};
+use zenview_proto::store::Store;
+
+const INDEX_HTML: &str = include_str!("../web/index.html");
+
+/// Was die Oberfläche von der umgebenden Anwendung braucht.
+pub trait Backend: Send + Sync + 'static {
+    /// Kann dieser Rechner hosten (Windows mit Capture/Encoder)?
+    fn host_available(&self) -> bool;
+    fn host_port(&self) -> u16;
+    /// Öffnet ein Stream-Fenster zum gekoppelten Host `host_name`.
+    fn connect(&self, host_name: &str) -> Result<(), String>;
+    /// Beendet die ganze Anwendung.
+    fn quit(&self);
+    fn version(&self) -> String {
+        env!("CARGO_PKG_VERSION").to_string()
+    }
+}
+
+pub struct Ui {
+    access: Arc<AccessController>,
+    client: Mutex<Store>,
+    backend: Arc<dyn Backend>,
+    token: String,
+    port: u16,
+}
+
+pub struct Running {
+    pub port: u16,
+    pub token: String,
+    pub ui: Arc<Ui>,
+}
+
+impl Running {
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/#{}", self.port, self.token)
+    }
+}
+
+/// Startet den Webserver in eigenen Threads. `port` 0 = beliebiger freier Port.
+pub fn start(access: Arc<AccessController>, client: Store, backend: Arc<dyn Backend>, port: u16) -> Result<Running, String> {
+    let server = tiny_http::Server::http(("127.0.0.1", port)).map_err(|e| format!("UI-Server: {e}"))?;
+    let port = server.server_addr().to_ip().map(|a| a.port()).ok_or("UI-Server: keine Adresse")?;
+    let token = {
+        use rand::RngCore;
+        let mut b = [0u8; 24];
+        rand::rngs::OsRng.fill_bytes(&mut b);
+        hex::encode(b)
+    };
+    let ui = Arc::new(Ui { access, client: Mutex::new(client), backend, token: token.clone(), port });
+    let server = Arc::new(server);
+    {
+        let (ui, server) = (ui.clone(), server.clone());
+        std::thread::Builder::new()
+            .name("ui-http".into())
+            .spawn(move || {
+                for req in server.incoming_requests() {
+                    let ui = ui.clone();
+                    // Jede Anfrage in eigenem Thread: Koppeln/Verbinden kann lange blockieren.
+                    std::thread::spawn(move || ui.handle(req));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(Running { port, token, ui })
+}
+
+type Resp = (u16, String, &'static str);
+
+fn err(code: u16, msg: impl Into<String>) -> Resp {
+    (code, json!({ "error": msg.into() }).to_string(), "application/json")
+}
+
+fn ok(v: Value) -> Resp {
+    (200, v.to_string(), "application/json")
+}
+
+#[derive(Serialize)]
+struct EntryView {
+    key: &'static str,
+    value: String,
+    help: &'static str,
+}
+
+fn entries(e: Vec<Entry>) -> Vec<EntryView> {
+    e.into_iter().map(|e| EntryView { key: e.key, value: e.value, help: e.help }).collect()
+}
+
+/// Lokale Adressen, unter denen Freunde diesen Host erreichen können (grobe Schätzung).
+fn local_addresses() -> Vec<String> {
+    let mut v = Vec::new();
+    // „Verbinden“ eines UDP-Sockets sendet nichts, liefert aber die bevorzugte lokale Adresse.
+    if let Ok(s) = UdpSocket::bind("0.0.0.0:0") {
+        if s.connect("192.0.2.1:9").is_ok() {
+            if let Ok(a) = s.local_addr() {
+                if !a.ip().is_unspecified() {
+                    v.push(a.ip().to_string());
+                }
+            }
+        }
+    }
+    v
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Body {
+    name: String,
+    friend: String,
+    id: String,
+    addr: String,
+    pin: String,
+    key: String,
+    value: String,
+    flag: Option<bool>,
+    number: Option<u64>,
+    allow: bool,
+    ttl_s: Option<u64>,
+}
+
+impl Ui {
+    fn handle(&self, mut req: tiny_http::Request) {
+        let method = req.method().clone();
+        let url = req.url().split('?').next().unwrap_or("").to_string();
+        let get = |n: &'static str| req.headers().iter().find(|h| h.field.equiv(n)).map(|h| h.value.as_str().to_string());
+        let (host_hdr, token_hdr) = (get("Host"), get("X-Zenview-Token"));
+
+        // Host-Header: nur Loopback mit unserem Port (Schutz vor DNS-Rebinding).
+        let host_ok = host_hdr.map(|h| h == format!("127.0.0.1:{}", self.port) || h == format!("localhost:{}", self.port)).unwrap_or(false);
+        let resp: Resp = if !host_ok {
+            err(403, "falscher Host")
+        } else if method == tiny_http::Method::Get && (url == "/" || url == "/index.html") {
+            (200, INDEX_HTML.to_string(), "text/html; charset=utf-8")
+        } else if !url.starts_with("/api/") {
+            err(404, "nicht gefunden")
+        } else if token_hdr.as_deref() != Some(self.token.as_str()) {
+            err(401, "Token fehlt oder ist falsch – Fenster neu über Zenview öffnen")
+        } else {
+            let mut raw = String::new();
+            let _ = req.as_reader().take(64 * 1024).read_to_string(&mut raw);
+            match serde_json::from_str::<Body>(if raw.trim().is_empty() { "{}" } else { &raw }) {
+                Ok(b) => {
+                    self.access.touch_ui();
+                    match self.route(&method, &url, b) {
+                        Ok(v) => ok(v),
+                        Err(e) => err(400, e),
+                    }
+                }
+                Err(e) => err(400, format!("ungültige Anfrage: {e}")),
+            }
+        };
+        let mut r = tiny_http::Response::from_string(resp.1).with_status_code(resp.0);
+        for (k, v) in [("Content-Type", resp.2), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")] {
+            r.add_header(tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap());
+        }
+        let _ = req.respond(r);
+    }
+
+    fn route(&self, method: &tiny_http::Method, url: &str, b: Body) -> Result<Value, String> {
+        let post = *method == tiny_http::Method::Post;
+        let e = |e: zenview_proto::Error| match e {
+            zenview_proto::Error::Config(m) | zenview_proto::Error::Protocol(m) => m,
+            other => other.to_string(),
+        };
+        match (post, url) {
+            (false, "/api/state") => Ok(self.state()),
+            (true, "/api/invite") => {
+                let ttl = Duration::from_secs(b.ttl_s.unwrap_or(120).clamp(30, 900));
+                self.access.create_invite(&b.friend, ttl).map_err(e)?;
+                Ok(json!({}))
+            }
+            (true, "/api/invite/cancel") => {
+                self.access.cancel_invite();
+                Ok(json!({}))
+            }
+            (true, "/api/decide") => {
+                if self.access.decide(b.number.unwrap_or(0), b.allow) {
+                    Ok(json!({}))
+                } else {
+                    Err("Anfrage nicht mehr offen".into())
+                }
+            }
+            (true, "/api/kick") => Ok(json!({ "kicked": self.access.kick_active() })),
+            (true, "/api/friend") => {
+                self.access
+                    .update_friend(&b.friend, |f| {
+                        if let Some(v) = b.flag {
+                            match b.key.as_str() {
+                                "allow_input" => f.allow_input = v,
+                                "allow_gamepad" => f.allow_gamepad = v,
+                                "ask_each_time" => f.ask_each_time = v,
+                                "blocked" => f.blocked = v,
+                                _ => {}
+                            }
+                        }
+                        if b.key == "max_devices" {
+                            if let Some(n) = b.number {
+                                f.max_devices = n.clamp(1, 10) as u8;
+                            }
+                        }
+                    })
+                    .map_err(e)?;
+                if b.key == "blocked" && b.flag == Some(true) {
+                    // Gesperrte Freunde fliegen sofort raus, falls sie gerade verbunden sind.
+                    if self.access.snapshot().session.map(|s| s.friend == b.friend).unwrap_or(false) {
+                        self.access.kick_active();
+                    }
+                }
+                Ok(json!({}))
+            }
+            (true, "/api/friend/remove") => {
+                self.access.remove_friend(&b.friend).map_err(e)?;
+                Ok(json!({}))
+            }
+            (true, "/api/device/block") => {
+                let was_active = self.access.snapshot().friends.iter().flat_map(|f| f.devices.iter()).any(|d| d.id == b.id && d.online);
+                if !self.access.set_device_blocked(&b.id, b.flag.unwrap_or(true)).map_err(e)? {
+                    return Err("Gerät nicht gefunden".into());
+                }
+                if was_active && b.flag.unwrap_or(true) {
+                    self.access.kick_active();
+                }
+                Ok(json!({}))
+            }
+            (true, "/api/device/remove") => {
+                let was_active = self.access.snapshot().friends.iter().flat_map(|f| f.devices.iter()).any(|d| d.id == b.id && d.online);
+                if !self.access.remove_device(&b.id).map_err(e)? {
+                    return Err("Gerät nicht gefunden".into());
+                }
+                if was_active {
+                    self.access.kick_active();
+                }
+                Ok(json!({}))
+            }
+            (true, "/api/host/rename") => {
+                self.access.rename_host(&b.name).map_err(e)?;
+                Ok(json!({}))
+            }
+            (true, "/api/host/enable") => {
+                let on = b.flag.unwrap_or(true);
+                self.access.set_hosting_enabled(on);
+                let mut s = HostSettings::load().map_err(e)?;
+                s.hosting_enabled = on;
+                s.save().map_err(e)?;
+                Ok(json!({}))
+            }
+            (true, "/api/settings/host") => {
+                let mut s = HostSettings::load().map_err(e)?;
+                s.set(&b.key, &b.value).map_err(e)?;
+                s.save().map_err(e)?;
+                match b.key.as_str() {
+                    "hosting_enabled" => self.access.set_hosting_enabled(s.hosting_enabled),
+                    "confirm_new_devices" => self.access.set_mode(if s.confirm_new_devices { ApprovalMode::Ask } else { ApprovalMode::Auto }),
+                    _ => {}
+                }
+                Ok(json!({}))
+            }
+            (true, "/api/settings/client") => {
+                let mut s = ClientSettings::load().map_err(e)?;
+                s.set(&b.key, &b.value).map_err(e)?;
+                s.save().map_err(e)?;
+                Ok(json!({}))
+            }
+            (true, "/api/settings/client/reset") => {
+                ClientSettings::default().save().map_err(e)?;
+                Ok(json!({}))
+            }
+            (true, "/api/client/rename") => {
+                self.client.lock().unwrap().set_name(&b.name).map_err(e)?;
+                Ok(json!({}))
+            }
+            (true, "/api/client/pair") => {
+                // Frischer Store von der Platte: die Sperre darf nicht während des (langen) Koppelns gehalten werden.
+                let mut fresh = Store::load_or_create("client").map_err(e)?;
+                let host = clientnet::pair(&b.addr, &b.pin, &mut fresh).map_err(e)?;
+                *self.client.lock().unwrap() = fresh;
+                Ok(json!({ "host": host }))
+            }
+            (true, "/api/client/forget") => {
+                let removed = self.client.lock().unwrap().remove_peer(&b.name).map_err(e)?;
+                if removed { Ok(json!({})) } else { Err("Host nicht gefunden".into()) }
+            }
+            (true, "/api/client/connect") => {
+                self.backend.connect(&b.name)?;
+                Ok(json!({}))
+            }
+            (true, "/api/quit") => {
+                let be = self.backend.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    be.quit();
+                });
+                Ok(json!({}))
+            }
+            _ => Err("unbekannter Aufruf".into()),
+        }
+    }
+
+    fn state(&self) -> Value {
+        let snap = self.access.snapshot();
+        let client = self.client.lock().unwrap();
+        let hosts: Vec<Value> = client
+            .peers()
+            .iter()
+            .map(|p| json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix }))
+            .collect();
+        let cs = ClientSettings::load().unwrap_or_default();
+        let hs = HostSettings::load().unwrap_or_default();
+        json!({
+            "version": self.backend.version(),
+            "host_available": self.backend.host_available(),
+            "host_port": self.backend.host_port(),
+            "addresses": local_addresses(),
+            "host": snap,
+            "client": { "name": client.name(), "hosts": hosts },
+            "client_settings": entries(cs.entries()),
+            "host_settings": entries(hs.entries()),
+            "config_dir": zenview_proto::store::config_dir().display().to_string(),
+            "mode_ask": self.access.mode() == ApprovalMode::Ask,
+        })
+    }
+}

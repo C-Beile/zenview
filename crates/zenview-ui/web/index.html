@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zenview</title>
+<style>
+:root{--bg:#0e1116;--panel:#161b22;--panel2:#1c232c;--line:#2a323d;--txt:#e6edf3;--mute:#8b98a8;--acc:#4cc2a5;--acc2:#2f9e86;--warn:#e3b341;--bad:#f0616d;--ok:#3fb950;--r:12px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:18px;padding:0 20px;height:54px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.logo{font-weight:700;font-size:18px;letter-spacing:.3px}.logo b{color:var(--acc)}
+nav{display:flex;gap:4px;flex:1}
+nav button{background:none;border:0;padding:8px 14px;border-radius:8px;color:var(--mute);cursor:pointer}
+nav button:hover{background:var(--panel2);color:var(--txt)}
+nav button.on{background:var(--panel2);color:var(--acc)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:6px;vertical-align:middle}
+.dot.on{background:var(--ok);box-shadow:0 0 6px var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+main{max-width:980px;margin:0 auto;padding:20px}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:16px}
+.card h2{margin:0 0 4px;font-size:15px}.card h3{margin:14px 0 6px;font-size:13px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+.sub{color:var(--mute);margin:0 0 12px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row.sp{justify-content:space-between}
+.grow{flex:1}
+.btn{background:var(--acc);color:#04201a;border:0;border-radius:8px;padding:8px 16px;font-weight:600;cursor:pointer}
+.btn:hover{background:#5fd4b7}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sec{background:var(--panel2);color:var(--txt);border:1px solid var(--line);font-weight:500}.btn.sec:hover{border-color:var(--acc)}
+.btn.bad{background:var(--bad);color:#2a0509}.btn.small{padding:4px 10px;font-size:12.5px}
+input[type=text],input[type=number],select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+input:focus,select:focus{outline:2px solid var(--acc2);border-color:transparent}
+.pin{font:700 38px/1 ui-monospace,Consolas,monospace;letter-spacing:8px;color:var(--acc);background:var(--bg);border:1px dashed var(--acc2);border-radius:10px;padding:12px 18px;display:inline-block}
+.host{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.host:first-of-type{border-top:0}
+.ava{width:38px;height:38px;border-radius:10px;background:var(--panel2);display:grid;place-items:center;font-weight:700;color:var(--acc)}
+.muted{color:var(--mute)}.small{font-size:12.5px}
+.tog{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
+.tog input{appearance:none;width:34px;height:20px;border-radius:20px;background:var(--line);position:relative;cursor:pointer;transition:.15s;flex:none}
+.tog input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}
+.tog input:checked{background:var(--acc2)}.tog input:checked::after{left:16px}
+.friend{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:12px;background:var(--panel2)}
+.friend.blocked{opacity:.7;border-color:var(--bad)}
+.dev{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.tag{font-size:11.5px;padding:1px 8px;border-radius:20px;background:var(--bg);border:1px solid var(--line);color:var(--mute)}.tag.bad{color:var(--bad);border-color:var(--bad)}.tag.ok{color:var(--ok);border-color:var(--ok)}
+.banner{position:sticky;top:54px;z-index:4;background:#2b2410;border-bottom:1px solid var(--warn);padding:12px 20px}
+.banner .in{max-width:980px;margin:0 auto}
+.banner.sess{background:#10261f;border-color:var(--acc2)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:80%;z-index:10}
+#toast.show{opacity:1}#toast.err{border-color:var(--bad);color:#ffc8cc}
+.set{display:grid;grid-template-columns:230px 1fr;gap:6px 16px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.set:first-of-type{border-top:0}.set code{color:var(--acc);font-size:13px}
+.set .h{grid-column:2;color:var(--mute);font-size:12.5px;margin-top:-2px}
+.empty{color:var(--mute);padding:14px 0;text-align:center}
+ul.plain{margin:6px 0;padding-left:18px}ul.plain li{margin:3px 0}
+kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:12.5px}
+@media(max-width:640px){.set{grid-template-columns:1fr}.set .h{grid-column:1}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Zen<b>view</b></div>
+  <nav id="nav">
+    <button data-t="connect" class="on">Verbinden</button>
+    <button data-t="host">Hosten</button>
+    <button data-t="settings">Einstellungen</button>
+    <button data-t="info">Info</button>
+  </nav>
+  <span class="small muted" id="hdrstate"></span>
+</header>
+<div id="banners"></div>
+<main>
+<section id="t-connect" class="on">
+  <div class="card">
+    <h2>Meine Hosts</h2>
+    <p class="sub">PCs, mit denen dieses Gerät gekoppelt ist. Nur dieses Gerät kann sich mit ihnen verbinden.</p>
+    <div id="hosts"></div>
+  </div>
+  <div class="card">
+    <h2>Neuen Host koppeln</h2>
+    <p class="sub">Der Besitzer des Hosts erstellt unter „Hosten“ eine persönliche Einladung für dich und nennt dir Adresse und PIN.</p>
+    <div class="row">
+      <input type="text" id="pair-addr" placeholder="Adresse, z. B. 192.168.1.20 oder pc.beispiel.de:47990" style="flex:2;min-width:220px">
+      <input type="text" id="pair-pin" placeholder="PIN (6 Ziffern)" maxlength="6" inputmode="numeric" style="width:150px">
+      <button class="btn" id="pair-go">Koppeln</button>
+    </div>
+    <div class="small muted" id="pair-note" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <h2>Dieses Gerät</h2>
+    <div class="row"><span class="muted">Gerätename (wird beim Koppeln an Hosts gesendet):</span>
+      <input type="text" id="dev-name" maxlength="32" style="width:220px"><button class="btn sec small" id="dev-rename">Speichern</button></div>
+    <div class="small muted" style="margin-top:8px">Der geheime Schlüssel dieses Geräts ist an dein Windows-Benutzerkonto gebunden und kann nicht auf ein anderes Gerät kopiert werden.</div>
+  </div>
+</section>
+
+<section id="t-host">
+  <div id="host-unavail" class="card" style="display:none"><h2>Hosten ist hier nicht verfügbar</h2><p class="sub">Hosten (Bildschirm teilen) funktioniert nur unter Windows. Die Verwaltung unten kannst du trotzdem ansehen.</p></div>
+  <div class="card">
+    <div class="row sp">
+      <div><h2><span class="dot" id="host-dot"></span><span id="host-title">Hosten</span></h2>
+        <p class="sub" id="host-addr" style="margin:0"></p></div>
+      <label class="tog"><input type="checkbox" id="host-on"><span>Verbindungen annehmen</span></label>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Freund einladen</h2>
+    <p class="sub">Jede Einladung gilt für genau eine Person und genau eine PIN. Die Person koppelt ihr Gerät damit einmalig – danach kommt nur dieses Gerät rein.</p>
+    <div id="invite-form" class="row">
+      <input type="text" id="inv-name" placeholder="Name des Freundes" maxlength="32" style="flex:1;min-width:200px" list="friend-names">
+      <datalist id="friend-names"></datalist>
+      <select id="inv-ttl"><option value="120">2 Minuten gültig</option><option value="300">5 Minuten gültig</option><option value="900">15 Minuten gültig</option></select>
+      <button class="btn" id="inv-go">Einladung erstellen</button>
+    </div>
+    <div id="invite-box" style="display:none">
+      <div class="row" style="gap:22px"><div class="pin" id="inv-pin">------</div>
+        <div><div>Einladung für <b id="inv-for"></b></div>
+          <div class="small muted">noch <span id="inv-left"></span> s · <span id="inv-att"></span> Versuche übrig</div>
+          <div class="small" style="margin-top:6px">Adresse für den Freund: <b id="inv-addr"></b></div></div>
+        <div class="grow"></div><button class="btn sec" id="inv-cancel">Abbrechen</button></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Freunde &amp; Geräte</h2>
+    <p class="sub">Jedes Gerät gehört genau einem Freund. Gesperrte oder entfernte Geräte kommen nicht mehr rein.</p>
+    <div id="friends"></div>
+  </div>
+</section>
+
+<section id="t-settings">
+  <div class="card">
+    <div class="row sp"><div><h2>Stream-Einstellungen (Client)</h2><p class="sub" style="margin:0">Gelten für deine nächsten Verbindungen.</p></div>
+      <button class="btn sec small" id="cs-reset">Auf Standard</button></div>
+    <div id="cs"></div>
+  </div>
+  <div class="card">
+    <h2>Host-Einstellungen</h2>
+    <p class="sub">Port, Bandbreite, Bildrate, Fehlerkorrektur und Eingabe-Freigaben wirken nach einem Neustart von Zenview. „Verbindungen annehmen“ und „neue Geräte bestätigen“ sofort.</p>
+    <div id="hs"></div>
+  </div>
+</section>
+
+<section id="t-info">
+  <div class="card">
+    <h2>Zenview <span class="muted small" id="ver"></span></h2>
+    <p class="sub">Eigener Remote-Desktop mit Ende-zu-Ende-Verschlüsselung. Läuft portabel, ohne Admin-Rechte.</p>
+    <h3>Tastenkürzel im Stream-Fenster</h3>
+    <ul class="plain"><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> Maus fangen / lösen (Spielmodus)</li><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> Vollbild</li><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd> Verbindung trennen</li></ul>
+    <h3>Sicherheit</h3>
+    <ul class="plain">
+      <li>Jede Sitzung ist Ende-zu-Ende verschlüsselt (Noise IK, ChaCha20-Poly1305). Es gibt keinen Server dazwischen.</li>
+      <li>Nur gekoppelte Geräte kommen herein; jedes Gerät gehört genau einem Freund.</li>
+      <li>Der Schlüssel eines Geräts ist per Windows-DPAPI an Gerät und Benutzerkonto gebunden.</li>
+      <li>Während einer Verbindung zeigt der Host ein sichtbares Banner mit „Trennen“.</li>
+      <li>Es ist immer nur eine Sitzung gleichzeitig aktiv.</li>
+    </ul>
+    <h3>Noch nicht enthalten</h3>
+    <ul class="plain"><li>Audio, Mikrofon, Webcam, mehrere (virtuelle) Monitore – kommen in späteren Etappen.</li><li>Internet-Verbindung über NAT: aktuell Port 47990 freigeben oder ein VPN (z. B. Tailscale) nutzen.</li><li>Automatische Suche im LAN: Adresse bitte manuell eingeben.</li></ul>
+    <h3>Daten</h3><div class="small muted" id="cfgdir"></div>
+  </div>
+  <div class="card"><div class="row sp"><div><h2>Zenview beenden</h2><p class="sub" style="margin:0">Beendet auch das Hosten.</p></div><button class="btn bad" id="quit">Beenden</button></div></div>
+</section>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+const TOKEN=(location.hash||"").slice(1)||sessionStorage.getItem("zv")||"";
+if(TOKEN){sessionStorage.setItem("zv",TOKEN);history.replaceState(null,"",location.pathname)}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let S=null,typing=false;
+
+async function api(path,body){
+  const r=await fetch("/api/"+path,{method:body===undefined?"GET":"POST",headers:{"X-Zenview-Token":TOKEN,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok)throw new Error(j.error||("Fehler "+r.status));
+  return j;
+}
+function toast(msg,bad){const t=$("#toast");t.textContent=msg;t.className="show"+(bad?" err":"");clearTimeout(toast.t);toast.t=setTimeout(()=>t.className="",bad?5200:2600)}
+async function act(path,body,okmsg){try{const r=await api(path,body);if(okmsg)toast(okmsg);await refresh();return r}catch(e){toast(e.message,true);await refresh().catch(()=>{});return null}}
+
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="t-"+b.dataset.t));
+});
+
+function ago(u){if(!u)return"noch nie";const d=Math.max(0,Date.now()/1000-u);if(d<90)return"gerade eben";if(d<5400)return"vor "+Math.round(d/60)+" min";if(d<172800)return"vor "+Math.round(d/3600)+" h";return"vor "+Math.round(d/86400)+" Tagen"}
+function tog(id,label,checked,disabled){return `<label class="tog"><input type="checkbox" ${checked?"checked":""} ${disabled?"disabled":""} data-k="${id}"><span>${label}</span></label>`}
+
+function render(){
+  const s=S,h=s.host;
+  $("#ver").textContent="v"+s.version;$("#cfgdir").textContent=s.config_dir;
+  $("#hdrstate").innerHTML=h.session?`<span class="dot on"></span>${esc(h.session.friend)} verbunden`:(h.hosting_enabled&&s.host_available?`<span class="dot warn"></span>bereit`:"");
+  // Banner: Rückfragen + aktive Sitzung
+  let b="";
+  for(const p of h.pending){
+    b+=`<div class="banner"><div class="in row sp"><div><b>${esc(p.friend)}</b> (${esc(p.device)}) möchte ${p.kind==="pair"?"dieses neue Gerät koppeln":"sich jetzt verbinden"}.<span class="muted small"> (noch ca. ${Math.max(0,40-p.age_s)} s)</span></div>
+      <div class="row"><button class="btn" onclick="act('decide',{number:${p.id},allow:true})">Zulassen</button><button class="btn sec" onclick="act('decide',{number:${p.id},allow:false})">Ablehnen</button></div></div></div>`;
+  }
+  if(h.session){
+    b+=`<div class="banner sess"><div class="in row sp"><div><span class="dot on"></span><b>${esc(h.session.friend)}</b> (${esc(h.session.device)}) ist mit diesem PC verbunden · ${Math.floor(h.session.seconds/60)}:${String(h.session.seconds%60).padStart(2,"0")}</div>
+      <button class="btn bad" onclick="act('kick',{},'Getrennt')">Trennen</button></div></div>`;
+  }
+  $("#banners").innerHTML=b;
+
+  // Verbinden
+  $("#hosts").innerHTML=s.client.hosts.length?s.client.hosts.map(x=>`<div class="host"><div class="ava">${esc(x.name[0]||"?").toUpperCase()}</div>
+    <div class="grow"><b>${esc(x.name)}</b><div class="small muted">${esc(x.addr||"keine Adresse")}</div></div>
+    <button class="btn" data-connect="${esc(x.name)}">Verbinden</button>
+    <button class="btn sec small" data-forget="${esc(x.name)}">Entfernen</button></div>`).join(""):`<div class="empty">Noch kein Host gekoppelt.</div>`;
+  document.querySelectorAll("[data-connect]").forEach(b=>b.onclick=async()=>{b.disabled=true;await act("client/connect",{name:b.dataset.connect},"Stream-Fenster wird geöffnet …");b.disabled=false});
+  document.querySelectorAll("[data-forget]").forEach(b=>b.onclick=()=>{if(confirm("Host „"+b.dataset.forget+"“ vergessen? Danach musst du neu koppeln."))act("client/forget",{name:b.dataset.forget},"Entfernt")});
+  if(document.activeElement!==$("#dev-name"))$("#dev-name").value=s.client.name;
+
+  // Hosten
+  $("#host-unavail").style.display=s.host_available?"none":"block";
+  $("#host-dot").className="dot "+(h.session?"on":(h.hosting_enabled&&s.host_available?"warn":"bad"));
+  $("#host-title").textContent=h.host_name;
+  const addrs=s.addresses.map(a=>a+":"+s.host_port).join(" · ")||("Port "+s.host_port);
+  $("#host-addr").innerHTML=`Adresse für Freunde im selben Netz: <b>${esc(addrs)}</b> · Für das Internet: Port ${s.host_port} (TCP+UDP) weiterleiten oder VPN nutzen`;
+  if(document.activeElement!==$("#host-on"))$("#host-on").checked=h.hosting_enabled;
+  $("#friend-names").innerHTML=h.friends.map(f=>`<option value="${esc(f.name)}">`).join("");
+  const inv=h.invite;
+  $("#invite-form").style.display=inv?"none":"flex";$("#invite-box").style.display=inv?"block":"none";
+  if(inv){$("#inv-pin").textContent=inv.pin;$("#inv-for").textContent=inv.friend;$("#inv-left").textContent=inv.expires_in_s;$("#inv-att").textContent=inv.attempts_left;
+    $("#inv-addr").textContent=(s.addresses[0]||"<IP des PCs>")+":"+s.host_port}
+  if(!typing)renderFriends();
+  renderSettings("#cs",s.client_settings,"settings/client",false);
+  renderSettings("#hs",s.host_settings,"settings/host",true);
+}
+
+function renderFriends(){
+  const h=S.host;
+  if(!h.friends.length){$("#friends").innerHTML=`<div class="empty">Noch keine Freunde. Erstelle oben eine Einladung.</div>`;return}
+  $("#friends").innerHTML=h.friends.map(f=>{
+    const q=esc(f.name);
+    return `<div class="friend ${f.blocked?"blocked":""}" data-f="${q}">
+      <div class="row sp"><div><b>${q}</b> ${f.blocked?'<span class="tag bad">gesperrt</span>':""} <span class="small muted">${f.devices.length}/${f.max_devices} Geräte</span></div>
+        <div class="row"><button class="btn sec small" data-act="blocked">${f.blocked?"Entsperren":"Sperren"}</button><button class="btn sec small" data-act="remove">Freund entfernen</button></div></div>
+      <div class="row" style="margin-top:10px;gap:18px">${tog("allow_input","Tastatur/Maus",f.allow_input)}${tog("allow_gamepad","Gamepad",f.allow_gamepad)}${tog("ask_each_time","Jedes Mal fragen",f.ask_each_time)}
+        <label class="small muted">max. Geräte <select data-k="max_devices">${[1,2,3,4,5,8,10].map(n=>`<option ${n===f.max_devices?"selected":""}>${n}</option>`).join("")}</select></label></div>
+      ${f.devices.map(d=>`<div class="dev" data-d="${esc(d.id)}"><span class="dot ${d.online?"on":(d.blocked?"bad":"")}"></span><div class="grow"><b>${esc(d.name)}</b> ${d.blocked?'<span class="tag bad">gesperrt</span>':""}${d.online?'<span class="tag ok">verbunden</span>':""}
+        <div class="small muted">zuletzt ${ago(d.last_seen_unix)} · ID ${esc(d.id.slice(0,12))}…</div></div>
+        <button class="btn sec small" data-dact="block">${d.blocked?"Entsperren":"Sperren"}</button><button class="btn sec small" data-dact="remove">Entfernen</button></div>`).join("")||'<div class="small muted" style="margin-top:8px">Noch kein Gerät gekoppelt.</div>'}
+    </div>`}).join("");
+  document.querySelectorAll(".friend").forEach(el=>{
+    const name=el.dataset.f,f=S.host.friends.find(x=>x.name===name);
+    el.querySelectorAll("input[data-k]").forEach(i=>i.onchange=()=>act("friend",{friend:name,key:i.dataset.k,flag:i.checked}));
+    el.querySelectorAll("select[data-k]").forEach(i=>{i.onchange=()=>{typing=false;act("friend",{friend:name,key:"max_devices",number:+i.value})};i.onfocus=()=>typing=true;i.onblur=()=>typing=false});
+    el.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{
+      if(b.dataset.act==="blocked")act("friend",{friend:name,key:"blocked",flag:!f.blocked});
+      else if(confirm(name+" und alle Geräte entfernen? Danach kommt niemand von ihnen mehr herein."))act("friend/remove",{friend:name},"Entfernt")});
+    el.querySelectorAll(".dev").forEach(dv=>{const id=dv.dataset.d,d=f.devices.find(x=>x.id===id);
+      dv.querySelector("[data-dact=block]").onclick=()=>act("device/block",{id,flag:!d.blocked});
+      dv.querySelector("[data-dact=remove]").onclick=()=>{if(confirm("Gerät „"+d.name+"“ entfernen?"))act("device/remove",{id},"Entfernt")}});
+  });
+}
+
+const LABELS={monitor:"Monitor",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen"};
+function renderSettings(sel,list,path,host){
+  const box=$(sel);
+  if(box.contains(document.activeElement)&&document.activeElement.tagName==="INPUT"&&document.activeElement.type!=="checkbox")return;
+  box.innerHTML=list.map(e=>{
+    const isb=e.value==="an"||e.value==="aus";
+    const ctl=isb?`<label class="tog"><input type="checkbox" ${e.value==="an"?"checked":""} data-key="${e.key}"><span>${e.value}</span></label>`:`<input type="text" value="${esc(e.value)}" data-key="${e.key}" style="width:140px">`;
+    return `<div class="set"><div>${esc(LABELS[e.key]||e.key)}<br><code>${e.key}</code></div><div>${ctl}</div><div class="h">${esc(e.help)}</div></div>`}).join("");
+  box.querySelectorAll("[data-key]").forEach(i=>{
+    const send=async()=>{const v=i.type==="checkbox"?(i.checked?"an":"aus"):i.value.trim();
+      const r=await act(path,{key:i.dataset.key,value:v});if(r)toast("Gespeichert")};
+    i.onchange=send;
+  });
+}
+
+$("#host-on").onchange=e=>act("host/enable",{flag:e.target.checked});
+$("#inv-go").onclick=async()=>{const n=$("#inv-name").value.trim();if(!n)return toast("Bitte einen Namen eingeben",true);const r=await act("invite",{friend:n,ttl_s:+$("#inv-ttl").value});if(r)$("#inv-name").value=""};
+$("#inv-cancel").onclick=()=>act("invite/cancel",{});
+$("#pair-go").onclick=async()=>{
+  const b=$("#pair-go");b.disabled=true;$("#pair-note").textContent="Koppeln … (der Host muss ggf. noch bestätigen, bis zu 60 s)";
+  try{const r=await api("client/pair",{addr:$("#pair-addr").value,pin:$("#pair-pin").value});
+    toast("Gekoppelt mit „"+r.host+"“");$("#pair-note").textContent="";$("#pair-pin").value="";$("#pair-addr").value="";await refresh()}
+  catch(e){toast(e.message,true);$("#pair-note").textContent=e.message}
+  b.disabled=false};
+$("#dev-rename").onclick=()=>act("client/rename",{name:$("#dev-name").value},"Gerätename gespeichert (gilt für neue Kopplungen)");
+$("#cs-reset").onclick=()=>{if(confirm("Alle Stream-Einstellungen zurücksetzen?"))act("settings/client/reset",{},"Zurückgesetzt")};
+$("#quit").onclick=async()=>{if(confirm("Zenview beenden? Laufende Verbindungen werden getrennt.")){try{await api("quit",{})}catch(e){}document.body.innerHTML='<div style="padding:60px;text-align:center" class="muted">Zenview wurde beendet. Du kannst dieses Fenster schließen.</div>';dead=true}};
+
+let dead=false;
+async function refresh(){S=await api("state");render()}
+async function loop(){
+  while(!dead){
+    try{await refresh();$("#hdrstate").style.opacity=1}
+    catch(e){if(!dead)$("#hdrstate").innerHTML='<span class="dot bad"></span>keine Verbindung zu Zenview'}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+}
+loop();
+</script>
+</body>
+</html>
