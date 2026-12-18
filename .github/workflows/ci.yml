@@ -14,6 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Versionsnummer passt zu RELEASE_TAG
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $tag = (Get-Content RELEASE_TAG | Select-Object -First 1).Trim()
+          if ("v$v" -ne $tag) { Write-Host "FEHLER: Cargo.toml version=$v, RELEASE_TAG=$tag (beides gleichzeitig erhöhen)"; exit 1 }
       - run: cargo build --release --workspace
       - name: Prüfung - keine Admin-Anforderung, keine Laufzeit-DLLs
         shell: pwsh
