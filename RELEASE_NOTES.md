@@ -8,12 +8,18 @@
   - **Einmalig, optional, Administrator:** *Hosten → Virtuelle Monitore → Einrichten* (installiert den Treiber, trägt „SignPath Foundation“ als vertrauenswürdigen Herausgeber ein). Zenview selbst bleibt ohne Admin. „Entfernen“ macht alles rückgängig.
 - **Dashboard im Stream:** Es öffnet sich **per Klick** (nicht mehr beim Darüberfahren), kleineres Logo, **Einstellungen direkt drin**: Lautstärke in Prozent (Regler, Mausrad), FPS, Bitrate, Auflösung („Übernehmen“ startet das Fenster kurz neu), Monitore inkl. virtueller.
 - **Lautstärke:** Prozentanzeige; 100 % ist jetzt deutlich leiser als früher (−9 dB, quadratische Kennlinie). Alte Einstellungen werden dadurch automatisch leiser.
+- **Tray-Symbol:** Fenster schließen → Zenview läuft im Infobereich der Taskleiste weiter (Klick öffnet, Rechtsklick: „Verbindungen annehmen“ ein/aus, „Beenden“). Abschaltbar unter Optionen → „Start & Tray“.
+- **Autostart beim Anmelden** (nur dein Benutzerkonto, ohne Admin, optional ohne Fenster): Optionen → „Mit Windows starten“.
+- **Hilfe-Tab mit Suchleiste** (Taste `/`): durchsucht Hilfetexte *und* alle Einstellungen, „Zur Einstellung“ springt dorthin; zusätzlich ein Filter über allen Optionen.
 - **Neues Aussehen:** einheitlich „Schwarz mit dunklem Violett als Akzent“, ruhigere Farben in Oberfläche, Dashboard, Animation und Host-Leiste; Oberfläche in Module aufgeteilt und aufgeräumt.
 
+**Nicht in dieser Version: Verbinden vor der Windows-Anmeldung (Sperrbildschirm).** Das geht nur mit einem Windows-Dienst mit Systemrechten (einmalig Admin, optional) und lässt sich ohne echten Anmeldebildschirm nicht testen – steht als eigene Etappe in der Roadmap. Mit „Mit Windows starten“ ist Zenview ab der Anmeldung bereit.
+
 **Was getestet ist**
-- Windows-CI: Treiber-Paket (Hash + Signatur), **Einrichten, Anlegen von zwei virtuellen Monitoren, Moduswechsel und Entfernen laufen durch**; Layout-/Entscheidungslogik (Dashboard, Monitorwechsel), Protokoll, Oberfläche, Lautstärkekurve.
+- Windows-CI: Autostart-Eintrag in der Registry (schreiben, ersetzen, löschen), Tray-Start bricht ohne Desktop-Shell sauber ab. Treiber-Paket (Hash + Signatur), **Einrichten, Anlegen von zwei virtuellen Monitoren, Moduswechsel und Entfernen laufen durch**; Layout-/Entscheidungslogik (Dashboard, Monitorwechsel), Protokoll, Oberfläche, Lautstärkekurve.
 
 **Was NICHT getestet ist / bekannte Probleme (ehrlich)**
+- Das **sichtbare Tray-Symbol und sein Menü** auf einem echten Desktop.
 - Streamen von **2 Monitoren**, der **Monitorwechsel** (Fokus/Maus-Übergabe) und das **Dashboard-Neustarten** auf echter Hardware.
 - **Streamen eines virtuellen Monitors** mit NVIDIA-Karte; ob Windows ihn der NVIDIA-GPU zuweist, hängt von deinen Grafikeinstellungen ab. Im Windows-Eventlog der CI-Maschine standen Abstürze des Treiber-Prozesses (dort gibt es keine GPU) – auf echter Hardware offen.
 - **Webcam** (v0.1.10) bleibt experimentell: Windows lehnt das Anlegen der virtuellen Kamera auf dem CI-Server mit „Zugriff verweigert“ ab; auf echtem Windows 11 ungeprüft.

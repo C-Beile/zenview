@@ -322,6 +322,66 @@ fn pick_port(start: u16) -> u16 {
     start
 }
 
+/// Tray-Symbol und Autostart folgen den Einstellungen `tray`, `autostart`, `start_hidden`
+/// (alle zwei Sekunden abgeglichen, damit Änderungen in der Oberfläche sofort wirken).
+#[cfg(windows)]
+fn spawn_shell_integration(url: String, access: Arc<AccessController>, quit: std::sync::mpsc::Sender<()>, started_hidden: bool) {
+    let quit = Mutex::new(quit);
+    let _ = std::thread::Builder::new().name("shell".into()).spawn(move || {
+        let cbs = {
+            let url = url.clone();
+            let (a1, a2) = (access.clone(), access.clone());
+            zenview_tray::Callbacks {
+                open: Arc::new(move || open_window(&url)),
+                hosting: Arc::new(move || a1.hosting_enabled()),
+                set_hosting: Arc::new(move |on| {
+                    a2.set_hosting_enabled(on);
+                    if let Ok(mut s) = HostSettings::load() {
+                        s.hosting_enabled = on;
+                        let _ = s.save();
+                    }
+                }),
+                quit: Arc::new(move || {
+                    let _ = quit.lock().unwrap().send(());
+                }),
+            }
+        };
+        let mut tray: Option<zenview_tray::Tray> = None;
+        let mut tray_failed = false;
+        let mut last_autostart_err = String::new();
+        loop {
+            let hs = HostSettings::load().unwrap_or_default();
+            if hs.tray && tray.is_none() && !tray_failed {
+                tray = zenview_tray::Tray::start(cbs.clone());
+                if tray.is_none() {
+                    tray_failed = true;
+                    log::warn!("Tray-Symbol konnte nicht angelegt werden");
+                }
+            } else if !hs.tray {
+                tray_failed = false;
+                tray = None; // Drop entfernt das Symbol
+            }
+            let wanted = if hs.autostart {
+                std::env::current_exe().ok().map(|e| zenview_tray::run_value(&e, hs.start_hidden && hs.tray))
+            } else {
+                None
+            };
+            match zenview_tray::autostart::reconcile(wanted.as_deref()) {
+                Ok(true) => log::info!("Autostart: {}", wanted.as_deref().unwrap_or("entfernt")),
+                Ok(false) => {}
+                Err(e) => {
+                    if e != last_autostart_err {
+                        log::error!("Autostart: {e}");
+                        last_autostart_err = e;
+                    }
+                }
+            }
+            let _ = started_hidden;
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    });
+}
+
 fn run_app(args: &[String]) -> anyhow::Result<()> {
     let no_window = args.iter().any(|a| a == "--no-window");
     let ui_port: u16 = std::env::var("ZENVIEW_UI_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -358,6 +418,7 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
     access.set_hosting_enabled(hs.hosting_enabled);
 
     let (quit_tx, quit_rx) = channel::<()>();
+    let tray_quit = quit_tx.clone();
     let host_ok = cfg!(windows);
     // Internet-Erreichbarkeit: Router-Freigabe per UPnP (im Hintergrund, bricht nichts, wenn es nicht geht)
     let reach = host_ok.then(|| zenview_ui::reach::Reach::new(hs.port));
@@ -416,6 +477,11 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
     }
     #[cfg(not(windows))]
     let _ = &access;
+
+    #[cfg(windows)]
+    spawn_shell_integration(running.url(), access.clone(), tray_quit, no_window);
+    #[cfg(not(windows))]
+    let _ = tray_quit;
 
     if no_window {
         println!("Zenview-Oberfläche: {}", running.url());

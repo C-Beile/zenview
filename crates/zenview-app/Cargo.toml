@@ -22,6 +22,7 @@ zenview-audio = { version = "0.1.0", path = "../zenview-audio" }
 
 [target."cfg(windows)".dependencies]
 zenview-cam = { version = "0.1.0", path = "../zenview-cam" }
+zenview-tray = { version = "0.1.0", path = "../zenview-tray" }
 zenview-vdd = { version = "0.1.0", path = "../zenview-vdd" }
 zenview-host = { version = "0.1.0", path = "../zenview-host" }
 zenview-client = { version = "0.1.0", path = "../zenview-client" }

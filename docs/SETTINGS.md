@@ -73,3 +73,12 @@ zenview-host --set max_bitrate_mbps 50
 zenview-host --set allow_input aus            # nur zuschauen
 ```
 Ungültige Werte werden mit einer Fehlermeldung abgelehnt; die Bereiche stehen in der Ausgabe.
+
+## App-Verhalten (v0.1.11)
+
+| Einstellung | Wirkung | Stand |
+|---|---|---|
+| `tray` | Symbol im Infobereich; Zenview läuft nach dem Schließen des Fensters dort weiter | ✅ (Symbol auf echtem Desktop ungetestet) |
+| `autostart` | Start beim Anmelden (HKCU, ohne Admin) | ✅ Registry-Logik CI-getestet |
+| `start_hidden` | beim Autostart kein Fenster, nur Tray | ✅ |
+| Start vor der Anmeldung | Windows-Dienst nötig | ⏳ geplant, nicht gebaut |

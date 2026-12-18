@@ -20,6 +20,9 @@ pub mod reach;
 const INDEX_HTML: &str = include_str!("../web/index.html");
 
 /// Statische Dateien der Oberfläche (Pfad, Inhalt, Typ). Bewusst eingebettet: eine Datei, keine Installation.
+/// Eigene Dateien (`'self'`) und Inline-Stile (für dynamisch gesetzte Farben/Breiten); Skripte nur aus eigenen Dateien.
+const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+
 const ASSETS: &[(&str, &str, &str)] = &[
     ("/css/theme.css", include_str!("../web/css/theme.css"), "text/css; charset=utf-8"),
     ("/css/app.css", include_str!("../web/css/app.css"), "text/css; charset=utf-8"),
@@ -29,6 +32,7 @@ const ASSETS: &[(&str, &str, &str)] = &[
     ("/js/setup.js", include_str!("../web/js/setup.js"), "application/javascript; charset=utf-8"),
     ("/js/friends.js", include_str!("../web/js/friends.js"), "application/javascript; charset=utf-8"),
     ("/js/settings.js", include_str!("../web/js/settings.js"), "application/javascript; charset=utf-8"),
+    ("/js/help.js", include_str!("../web/js/help.js"), "application/javascript; charset=utf-8"),
     ("/js/main.js", include_str!("../web/js/main.js"), "application/javascript; charset=utf-8"),
 ];
 
@@ -240,7 +244,7 @@ impl Ui {
             }
         };
         let mut r = tiny_http::Response::from_string(resp.1).with_status_code(resp.0);
-        for (k, v) in [("Content-Type", resp.2), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")] {
+        for (k, v) in [("Content-Type", resp.2), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", CSP)] {
             r.add_header(tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap());
         }
         let _ = req.respond(r);
@@ -476,6 +480,19 @@ mod web_tests {
         for (name, c) in [("--bg", BG), ("--surface", SURFACE), ("--card", CARD), ("--card-hot", CARD_HOT), ("--line", BORDER), ("--txt", TEXT), ("--mute", MUTED), ("--accent", ACCENT), ("--accent-dim", ACCENT_DIM), ("--ok", OK), ("--warn", WARN), ("--bad", BAD)] {
             let want = format!("{name}:{}", hex(c));
             assert!(css.contains(&want), "theme.css: {want} fehlt");
+        }
+    }
+
+    #[test]
+    fn csp_allows_the_embedded_assets() {
+        // Regression: mit „style-src 'unsafe-inline'“ allein blockiert der Browser ausgelagerte CSS/JS-Dateien (leere Oberfläche).
+        assert!(CSP.contains("style-src 'self'"), "{CSP}");
+        assert!(CSP.contains("script-src 'self'"), "{CSP}");
+        assert!(!CSP.contains("script-src 'unsafe-inline'"));
+        // Es darf kein Inline-Skript und kein Inline-Handler im Skelett stehen (würde jetzt blockiert).
+        assert!(!INDEX_HTML.contains("<script>"), "Inline-Skript in index.html");
+        for h in [" onclick=", " onchange=", " oninput=", " onload="] {
+            assert!(!INDEX_HTML.contains(h), "Inline-Handler {h}");
         }
     }
 

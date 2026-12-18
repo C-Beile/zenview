@@ -34,6 +34,10 @@ Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Admi
 | **Fließender Monitorwechsel**: Maus über die Kante von Monitor 1 zu Monitor 2 – das passende Fenster übernimmt automatisch (öffnet sich bei Bedarf) | implementiert, Entscheidungslogik **Unit-getestet**; echtes 2-Monitor-Streaming und Fokuswechsel **ungetestet auf Hardware** |
 | **Virtuelle Monitore** (Treiber „Virtual Display Driver“, MIT, signiert; Auflösung/Hz frei wählbar, bis 4; auch ohne echten Bildschirm) | Einrichtung, Anlegen von zwei Monitoren, Moduswechsel und Entfernen laufen in der Windows-CI **wirklich durch** (Server ohne GPU); der Eventlog dort meldet allerdings Abstürze des Treiber-Prozesses. **Streamen eines virtuellen Monitors mit NVIDIA-Karte ungetestet** |
 | **Dashboard mit Einstellungen** (Lautstärke in %, FPS, Bitrate, Auflösung, virtuelle Monitore – per Klick, nicht per Hover) | implementiert, Layout **getestet**; Aussehen/Bedienung **ungetestet** |
+| **Tray-Symbol** (Infobereich): Fenster schließen → Zenview läuft weiter; Klick öffnet, Rechtsklick: „Verbindungen annehmen“ / „Beenden“ | implementiert (Symbol, Menü, Neuanlage nach Explorer-Neustart); Registry-/Start-Logik in Windows-CI getestet, **das sichtbare Symbol auf echtem Desktop ungetestet** |
+| **Autostart beim Anmelden** (nur dein Benutzer, ohne Admin; optional ohne Fenster) | implementiert; Registry-Eintrag schreiben/ersetzen/löschen in Windows-CI **getestet** |
+| **Hilfe mit Suche** (Tab „Hilfe“, Taste `/`) und Einstellungs-Filter | implementiert, im Browser geprüft |
+| **Verbinden vor der Windows-Anmeldung (Sperrbildschirm)** | **noch nicht vorhanden** – braucht einen Windows-Dienst (einmalig Admin, optional); siehe Roadmap |
 | LAN-Suche | noch nicht vorhanden |
 
 Bekannte Einschränkungen: nur H.264; nur IPv4-Host-Bind; Steuerkanal per TCP
@@ -57,6 +61,10 @@ Streamt ein Fenster Monitor 1 und die Maus läuft am Host über die Kante auf Mo
 ## Lautstärke
 
 Die Lautstärke wird in **Prozent** angezeigt. Der Wert 100 % entspricht dem, was vorher etwa 30 % waren (−9 dB), der Regler ist quadratisch (feine Schritte im leisen Bereich). Gespeicherte alte Einstellungen werden dadurch automatisch leiser.
+
+## Roadmap: Verbinden am Anmeldebildschirm
+
+Heute startet Zenview, wenn du dich bei Windows anmeldest (Autostart) – davor ist der Host nicht erreichbar. Vor der Anmeldung (Sperrbildschirm, UAC-Abfragen) geht nur mit einem **Windows-Dienst mit Systemrechten**, der einen Hilfsprozess auf dem Anmelde-Desktop startet (Bildaufnahme und Eingabe dort, Wechsel zwischen Anmelde- und Benutzer-Desktop). Das braucht eine einmalige, optionale Installation mit Administratorrechten und lässt sich ohne echten Anmeldebildschirm nicht in der CI prüfen – deshalb ist es **nicht** in dieser Version, sondern eine eigene Etappe.
 
 ## Roadmap: jede GPU, auch ohne GPU
 
@@ -97,7 +105,7 @@ verschlüsselte Pakete, aber IP-Adressen und die `zv:`-Adresse. Standardmäßig 
   Admin kann das nur jemand mit Adminrechten bestätigen. Das lässt sich nicht umgehen, solange der Host
   eingehende Verbindungen annimmt; der Rendezvous-Modus (Etappe 6) soll nur ausgehende Verbindungen nutzen.
 - **Treiber** (virtuelle Monitore, virtuelles Mikrofon, virtuelles Gamepad) kann Windows nur mit Admin installieren.
-  Das ist ein einmaliger Schritt am Host-PC, danach läuft Zenview selbst ohne Admin. Details in den Etappen 3–5.
+  Das ist ein einmaliger Schritt am Host-PC, danach läuft Zenview selbst ohne Admin.
 
 ## Einstellungen
 

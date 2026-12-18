@@ -15,6 +15,7 @@
     <button data-t="connect" class="on">Verbinden</button>
     <button data-t="host">Hosten</button>
     <button data-t="settings">Optionen</button>
+    <button data-t="help">Hilfe</button>
     <button data-t="info">Info</button>
   </nav>
   <span id="hdrstate"></span>
@@ -120,6 +121,9 @@
 
 <section id="t-settings">
   <div class="card">
+    <input type="search" id="set-q" placeholder="Alle Einstellungen durchsuchen …  (z. B. Ton, Tray, Bitrate)" autocomplete="off">
+  </div>
+  <div class="card">
     <h2>Tastenkombinationen im Stream-Fenster</h2>
     <p class="sub">Gelten im Stream-Fenster und werden nicht an den Host weitergegeben. Das Dashboard öffnest du mit einem Klick auf die Statuskapsel oben im Fenster.</p>
     <div class="keys">
@@ -143,6 +147,15 @@
     <h2>Host-Einstellungen</h2>
     <p class="sub">Port, Bandbreite, Bildrate, Fehlerkorrektur und Eingabe-Freigaben wirken nach einem Neustart von Zenview. „Verbindungen annehmen“, „neue Geräte bestätigen“ und „virtuelle Monitore“ sofort.</p>
     <div id="hs"></div>
+  </div>
+</section>
+
+<section id="t-help">
+  <div class="card">
+    <h2>Hilfe &amp; Suche</h2>
+    <p class="sub">Suche nach einem Thema oder einer Einstellung, z. B. „Ton“, „Tray“, „virtuell“, „PIN“. Tipp: <kbd>/</kbd> springt in die Suche.</p>
+    <input type="search" id="help-q" placeholder="Wonach suchst du?" autocomplete="off">
+    <div id="help-res"></div>
   </div>
 </section>
 
@@ -182,6 +195,7 @@
 <script src="/js/setup.js"></script>
 <script src="/js/friends.js"></script>
 <script src="/js/settings.js"></script>
+<script src="/js/help.js"></script>
 <script src="/js/main.js"></script>
 </body>
 </html>

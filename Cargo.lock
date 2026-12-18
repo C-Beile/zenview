@@ -5666,6 +5666,7 @@ dependencies = [
  "zenview-host",
  "zenview-link",
  "zenview-proto",
+ "zenview-tray",
  "zenview-ui",
  "zenview-vdd",
 ]
@@ -5759,6 +5760,14 @@ dependencies = [
  "snow",
  "spake2",
  "thiserror 2.0.21",
+ "windows 0.61.3",
+]
+
+[[package]]
+name = "zenview-tray"
+version = "0.1.11"
+dependencies = [
+ "log",
  "windows 0.61.3",
 ]
 

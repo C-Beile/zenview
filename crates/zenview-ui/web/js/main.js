@@ -8,6 +8,7 @@ function render(){
   if(!typing)renderFriends();
   renderSettings("#cs",S.client_settings,"settings/client",false);
   renderSettings("#hs",S.host_settings,"settings/host",true);
+  if($("#help-q").value)renderHelp();
 }
 $("#quit").onclick=async()=>{if(confirm("Zenview beenden? Laufende Verbindungen werden getrennt.")){try{await api("quit",{})}catch(e){}document.body.innerHTML='<div style="padding:60px;text-align:center" class="muted">Zenview wurde beendet. Du kannst dieses Fenster schließen.</div>';dead=true}};
 

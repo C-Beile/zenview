@@ -16,10 +16,11 @@ function toast(msg,bad){const t=$("#toast");t.textContent=msg;t.className="show"
 async function act(path,body,okmsg){try{const r=await api(path,body);if(okmsg)toast(okmsg);await refresh();return r}catch(e){toast(e.message,true);await refresh().catch(()=>{});return null}}
 async function refresh(){S=await api("state");render()}
 
-document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
-  document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x===b));
-  document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="t-"+b.dataset.t));
-});
+function gotoTab(t){
+  document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x.dataset.t===t));
+  document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="t-"+t));
+}
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>gotoTab(b.dataset.t));
 
 function ava(n){return `<div class="ava">${esc((String(n)[0]||"?").toUpperCase())}</div>`}
 function ago(u){if(!u)return"noch nie";const d=Math.max(0,Date.now()/1000-u);if(d<90)return"gerade eben";if(d<5400)return"vor "+Math.round(d/60)+" min";if(d<172800)return"vor "+Math.round(d/3600)+" h";return"vor "+Math.round(d/86400)+" Tagen"}

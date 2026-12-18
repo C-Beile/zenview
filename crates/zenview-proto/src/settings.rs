@@ -195,11 +195,17 @@ pub struct HostSettings {
     /// Gäste dürfen virtuelle Monitore anlegen: "aus", "fragen" (jedes Mal am Host bestätigen) oder "erlauben".
     /// Wirkt nur, wenn der Treiber eingerichtet ist (einmalig, Administrator, optional).
     pub vdisplay: String,
+    /// Symbol im Infobereich der Taskleiste (Tray): Zenview läuft nach dem Schließen des Fensters dort weiter.
+    pub tray: bool,
+    /// Zenview beim Anmelden in Windows automatisch starten (Eintrag nur für deinen Benutzer, ohne Admin).
+    pub autostart: bool,
+    /// Beim automatischen Start kein Fenster öffnen, nur das Tray-Symbol zeigen.
+    pub start_hidden: bool,
 }
 
 impl Default for HostSettings {
     fn default() -> Self {
-        HostSettings { vdisplay: "fragen".into(), allow_camera: true, allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
+        HostSettings { tray: true, autostart: false, start_hidden: true, vdisplay: "fragen".into(), allow_camera: true, allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
     }
 }
 
@@ -236,6 +242,9 @@ impl HostSettings {
             "allow_input" => self.allow_input = parse_bool(v)?,
             "allow_gamepad" => self.allow_gamepad = parse_bool(v)?,
             "confirm_new_devices" => self.confirm_new_devices = parse_bool(v)?,
+            "tray" => self.tray = parse_bool(v)?,
+            "autostart" => self.autostart = parse_bool(v)?,
+            "start_hidden" => self.start_hidden = parse_bool(v)?,
             "upnp" => self.upnp = parse_bool(v)?,
             "link_enabled" => self.link_enabled = parse_bool(v)?,
             "allow_audio" => self.allow_audio = parse_bool(v)?,
@@ -265,6 +274,9 @@ impl HostSettings {
     pub fn entries(&self) -> Vec<Entry> {
         let b = |v: bool| if v { "an" } else { "aus" }.to_string();
         vec![
+            Entry { key: "tray", value: b(self.tray), help: "Symbol im Infobereich der Taskleiste: Zenview läuft nach dem Schließen des Fensters dort weiter (Klick öffnet es, Rechtsklick zeigt das Menü)" },
+            Entry { key: "autostart", value: b(self.autostart), help: "Zenview beim Anmelden in Windows automatisch starten (nur für dein Benutzerkonto, ohne Admin). Vor der Anmeldung (Sperrbildschirm) startet es dadurch noch nicht" },
+            Entry { key: "start_hidden", value: b(self.start_hidden), help: "Beim automatischen Start kein Fenster öffnen, nur das Tray-Symbol zeigen (nur sinnvoll mit „Tray“)" },
             Entry { key: "hosting_enabled", value: b(self.hosting_enabled), help: "Host nimmt Verbindungen an (aus = Sitzungen werden abgelehnt)" },
             Entry { key: "port", value: self.port.to_string(), help: "TCP+UDP-Port (1024..65535); Client muss denselben nutzen" },
             Entry { key: "max_bitrate_mbps", value: self.max_bitrate_mbps.to_string(), help: "Bandbreiten-Obergrenze für Clients in Mbit/s" },
@@ -294,6 +306,25 @@ pub fn print_entries(entries: &[Entry]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_and_autostart_settings() {
+        let mut s = HostSettings::default();
+        assert!(s.tray && !s.autostart && s.start_hidden);
+        s.set("autostart", "an").unwrap();
+        s.set("tray", "aus").unwrap();
+        assert!(s.autostart && !s.tray);
+        assert!(s.set("autostart", "vielleicht").is_err());
+        let keys: Vec<_> = s.entries().iter().map(|e| e.key).collect();
+        for k in ["tray", "autostart", "start_hidden", "vdisplay"] {
+            assert!(keys.contains(&k), "{k}");
+        }
+        // alte Dateien ohne die neuen Felder laden mit Standardwerten
+        let old: HostSettings = serde_json::from_str(r#"{"port":47990}"#).unwrap();
+        assert!(old.tray && !old.autostart);
+        let mut v = HostSettings::default();
+        assert!(v.set("vdisplay", "erlauben").is_ok() && v.set("vdisplay", "x").is_err());
+    }
 
     #[test]
     fn client_set_validates() {
