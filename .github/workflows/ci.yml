@@ -34,12 +34,18 @@ jobs:
         with:
           name: Zenview-portable
           path: Zenview-portable.zip
-      - name: GitHub-Release (nur bei Tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: GitHub-Release (wenn RELEASE_TAG auf main steht und es das Release noch nicht gibt)
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $tag = (Get-Content RELEASE_TAG -ErrorAction SilentlyContinue | Select-Object -First 1)
+          if (-not $tag) { Write-Host "kein RELEASE_TAG - kein Release"; exit 0 }
+          $tag = $tag.Trim()
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Release $tag existiert bereits"; exit 0 }
           $hash = (Get-FileHash Zenview-portable.zip -Algorithm SHA256).Hash.ToLower()
           Set-Content SHA256.txt "$hash  Zenview-portable.zip"
-          gh release create "${{ github.ref_name }}" Zenview-portable.zip SHA256.txt --title "Zenview ${{ github.ref_name }} (Testversion)" --notes-file RELEASE_NOTES.md --prerelease
+          gh release create $tag Zenview-portable.zip SHA256.txt --target "${{ github.sha }}" --title "Zenview $tag (Testversion)" --notes-file RELEASE_NOTES.md --prerelease
+          if ($LASTEXITCODE -ne 0) { exit 1 }
