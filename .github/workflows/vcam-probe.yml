@@ -28,6 +28,24 @@ jobs:
           Write-Host "--- Ereignisse (Kamera/Frame Server) ---"
           Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'FrameServer|Camera|Service Control' -or $_.Message -match 'Frame' } | Select-Object -First 15 | Format-List TimeCreated, ProviderName, Id, Message
           Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue | Where-Object { $_.LevelDisplayName -in 'Error','Warning' } | Select-Object -First 10 | Format-List TimeCreated, ProviderName, Id, Message
+          Write-Host "--- Kann LocalService die DLL laden? ---"
+          $ps1 = 'C:\Windows\Temp\zvload.ps1'
+          @'
+          Add-Type -MemberDefinition '[DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string p);' -Name K -Namespace W
+          $h = [W.K]::LoadLibraryW("C:\Program Files\Zenview\zenview-vcam.dll"); $e = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+          ("handle=" + $h + " lasterror=" + $e + " user=" + [Environment]::UserName) | Out-File C:\Windows\Temp\zvload.txt
+          '@ | Set-Content $ps1
+          $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File $ps1"
+          $pr = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\LOCAL SERVICE" -LogonType ServiceAccount
+          Register-ScheduledTask -TaskName zvload -Action $act -Principal $pr -Force | Out-Null
+          Start-ScheduledTask -TaskName zvload; Start-Sleep 8
+          Get-ScheduledTaskInfo -TaskName zvload | Format-List LastTaskResult
+          if (Test-Path C:\Windows\Temp\zvload.txt) { Get-Content C:\Windows\Temp\zvload.txt } else { Write-Host "keine Ausgabe von LocalService" }
+          Write-Host "--- Zweiter Versuch mit Lesezugriff fuer Jeder ---"
+          icacls "C:\Program Files\Zenview" /grant "*S-1-1-0:(OI)(CI)RX" /T /C /Q
+          icacls "C:\ProgramData\Zenview" /grant "*S-1-1-0:(OI)(CI)RX" /T /C /Q
+          $env:ZENVIEW_VCAM_AUTOINSTALL = $null
+          cargo test -p zenview-cam --test vcam_e2e -- --ignored --nocapture 2>&1 | Select-String "start_with|gestartet|Kameras|Capture|test result"
           Write-Host "--- ACLs ---"
           icacls "C:\Program Files\Zenview"
           icacls "C:\ProgramData\Zenview"
