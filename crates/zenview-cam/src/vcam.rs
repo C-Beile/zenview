@@ -130,8 +130,25 @@ pub struct VirtualCamera {
     started_mf: bool,
 }
 
+/// Wie die Kamera im System angemeldet wird (für Diagnose/Tests; Standard: nur dieser Benutzer, nur diese Sitzung).
+#[derive(Clone, Copy, Debug)]
+pub struct StartOptions {
+    pub all_users: bool,
+    pub system_lifetime: bool,
+}
+
+impl Default for StartOptions {
+    fn default() -> Self {
+        StartOptions { all_users: false, system_lifetime: false }
+    }
+}
+
 impl VirtualCamera {
     pub fn start() -> Result<VirtualCamera> {
+        Self::start_with(StartOptions::default())
+    }
+
+    pub fn start_with(opts: StartOptions) -> Result<VirtualCamera> {
         match status() {
             Status::Unsupported => bail!("{}", status_text(Status::Unsupported)),
             Status::NotInstalled => bail!("{}", status_text(Status::NotInstalled)),
@@ -157,8 +174,8 @@ impl VirtualCamera {
             let mut raw: *mut c_void = std::ptr::null_mut();
             let hr = create(
                 MFVirtualCameraType_SoftwareCameraSource,
-                MFVirtualCameraLifetime_Session,
-                MFVirtualCameraAccess_CurrentUser,
+                if opts.system_lifetime { MFVirtualCameraLifetime_System } else { MFVirtualCameraLifetime_Session },
+                if opts.all_users { MFVirtualCameraAccess_AllUsers } else { MFVirtualCameraAccess_CurrentUser },
                 PCWSTR(name.as_ptr()),
                 PCWSTR(src.as_ptr()),
                 &KSCATEGORY_VIDEO_CAMERA,
@@ -239,7 +256,9 @@ pub fn install_work() -> Result<()> {
     let exe = std::env::current_exe()?;
     let dir = exe.parent().ok_or_else(|| anyhow!("kein Programmordner"))?.to_path_buf();
     // Release-Paket: zenview-vcam.dll; direkter Cargo-Build: zenview_vcam.dll
-    let src = [crate::DLL_NAME, "zenview_vcam.dll"].iter().map(|n| dir.join(n)).find(|p| p.exists()).ok_or_else(|| anyhow!("{} liegt nicht neben zenview.exe", crate::DLL_NAME))?;
+    // `ZENVIEW_VCAM_DLL`: Pfad der Quell-DLL (für Entwickler-Tests); sonst neben zenview.exe
+    let over = std::env::var_os("ZENVIEW_VCAM_DLL").map(PathBuf::from).filter(|p| p.exists());
+    let src = over.or_else(|| [crate::DLL_NAME, "zenview_vcam.dll"].iter().map(|n| dir.join(n)).find(|p| p.exists())).ok_or_else(|| anyhow!("{} liegt nicht neben zenview.exe", crate::DLL_NAME))?;
     std::fs::create_dir_all(install_dir())?;
     std::fs::create_dir_all(data_dir())?;
     let dst = installed_dll();

@@ -11,6 +11,9 @@ use zenview_cam::{capture, vcam};
 #[test]
 #[ignore]
 fn virtual_camera_end_to_end() {
+    if std::env::var_os("ZENVIEW_VCAM_AUTOINSTALL").is_some() {
+        println!("Einrichtung (Administrator nötig): {:?}", vcam::install_work());
+    }
     let st = vcam::status();
     println!("Status: {st:?} – {}", vcam::status_text(st));
     println!("registrierte DLL: {:?}", vcam::registered_dll());
@@ -24,13 +27,30 @@ fn virtual_camera_end_to_end() {
     let feeder = {
         let stop = stop.clone();
         std::thread::spawn(move || {
-            let mut cam = match vcam::VirtualCamera::start() {
-                Ok(c) => {
+            // Diagnose: mehrere Anmeldearten probieren und ausgeben, welche der Windows-Dienst akzeptiert
+            let mut cam = None;
+            let mut errors = Vec::new();
+            for (all_users, system_lifetime) in [(false, false), (true, false), (false, true), (true, true)] {
+                let opts = vcam::StartOptions { all_users, system_lifetime };
+                match vcam::VirtualCamera::start_with(opts) {
+                    Ok(c) => {
+                        println!("virtuelle Kamera gestartet mit {opts:?}");
+                        cam = Some(c);
+                        break;
+                    }
+                    Err(e) => {
+                        println!("start_with({opts:?}) fehlgeschlagen: {e:#}");
+                        errors.push(format!("{opts:?}: {e:#}"));
+                    }
+                }
+            }
+            let mut cam = match cam {
+                Some(c) => {
                     let _ = started_tx.send(Ok(()));
                     c
                 }
-                Err(e) => {
-                    let _ = started_tx.send(Err(format!("{e:#}")));
+                None => {
+                    let _ = started_tx.send(Err(errors.join(" | ")));
                     return;
                 }
             };

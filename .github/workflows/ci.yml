@@ -35,6 +35,12 @@ jobs:
           & target/release/zenview.exe vcam-install
           Write-Host "vcam-install Exitcode: $LASTEXITCODE"
           Get-Service FrameServer -ErrorAction SilentlyContinue | Format-List Name, Status, StartType
+          Write-Host ("Sitzung des Prozesses: " + [System.Diagnostics.Process]::GetCurrentProcess().SessionId)
+          Write-Host ("Windows: " + [System.Environment]::OSVersion.VersionString)
+          try { Start-Service FrameServer -ErrorAction Stop; Write-Host "FrameServer gestartet" } catch { Write-Host ("FrameServer-Start: " + $_.Exception.Message) }
+          Get-ChildItem "C:\Program Files\Zenview" | Format-Table Name, Length
+          icacls "C:\Program Files\Zenview\zenview-vcam.dll"
+          icacls "C:\ProgramData\Zenview"
           cargo test -p zenview-cam --test vcam_e2e -- --ignored --nocapture
       - name: Prüfung - keine Admin-Anforderung, keine Laufzeit-DLLs
         shell: pwsh
