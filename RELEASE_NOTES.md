@@ -1,4 +1,20 @@
-## Zenview v0.1.9 – Testversion (Ton, Mikrofon, mehrere Fenster, Dashboard, neue Oberfläche)
+## Zenview v0.1.10 – Testversion (Webcam, experimentell)
+
+**Wichtig vorab:** Das Protokoll hat sich geändert (Version 3) – beide PCs auf v0.1.10 bringen. Wie bisher ist **nichts davon auf echter Hardware gesehen**; der Fix für den weißen Bildschirm (v0.1.8) und Ton/Mikrofon/Mehrfachfenster/Dashboard (v0.1.9) sind weiterhin nicht von dir bestätigt.
+
+**Neu: Webcam Client → Host (experimentell, nur Windows 11 am Host)**
+- Dashboard-Kachel „Kamera“ und `Strg+Alt+V`; standardmäßig **aus**, Ausschalten gibt die Kamera sofort frei. Host-Einstellung `allow_camera`, Client `camera` / `camera_device`.
+- Die Webcam geht als JPEG (540p, ≤ 20 fps, verschlüsselt wie alles andere, eigener Nonce-Bereich) zum Host und erscheint dort – solange eine Verbindung besteht – als Kamera **„Zenview Kamera“** (Discord/Teams/OBS).
+- **Einmalige, optionale Einrichtung am Host** („Hosten → Kamera der Gäste → Kamera einrichten“, Windows fragt nach Administratorrechten): kopiert `zenview-vcam.dll` nach `C:\Program Files\Zenview` und trägt eine COM-Klasse in der Registry ein. Kein Treiber. Rückgängig mit „Einrichtung entfernen“. Ohne Einrichtung läuft alles andere unverändert ohne Admin.
+- **Was getestet ist (Windows-CI):** JPEG-Wandlung, Austauschdatei, Kamera-Quelle (Aktivierung, Ereignisse, Takt, Bildinhalt, „Kein Signal“), Einrichtung/Registrierung, EXE startet nicht von `mfsensorgroup.dll` abhängig (läuft also auch unter Windows 10, dort ohne Kamera).
+- **Was NICHT funktioniert / unbekannt ist:** Auf dem CI-Server lehnt Windows das **Anlegen** der virtuellen Kamera mit „Zugriff verweigert (0x80070005)“ ab (alle vier Anmelde-Varianten; ein nicht registrierter Klassenname gibt dagegen „Klasse nicht registriert“ – die Registrierung wird also gefunden; die DLL ist als LocalService ladbar). Ob ein normales Windows 11 die Kamera akzeptiert, konnte ich nicht prüfen. In diesem Fall zeigt der Host dem Gast eine Meldung, und im `zenview.log` steht der Fehler – **bitte das Log schicken**.
+- Nicht gebaut: virtuelle Monitore (brauchen einen Treiber).
+
+**Außerdem:** Dashboard-Kacheln bei 8 Stück gleichmäßig (4×2); Hilfe/README ergänzt.
+
+### Vorherige Version: v0.1.9
+
+### v0.1.9 – Testversion (Ton, Mikrofon, mehrere Fenster, Dashboard, neue Oberfläche)
 
 **Wichtig vorab – was getestet ist und was nicht:** Alles Neue ist nur auf Linux (Logik, Protokoll) und in der Windows-CI (kompiliert, Logik-Tests, Geräteliste) geprüft. **Nichts davon wurde bisher auf echter Hardware gesehen** (Ton, Mikrofon, Fenster, Animation, Dashboard). Der Fix für den weißen Bildschirm aus v0.1.8 ist ebenfalls noch nicht von dir bestätigt. Bitte beide Seiten auf v0.1.9 bringen (das Protokoll hat sich geändert).
 

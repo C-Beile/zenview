@@ -285,15 +285,15 @@ impl Server {
                 }
             }
         }
-        let mut want_cam = false;
+        let mut cam_lease: Option<CamLease> = None;
         if hello.features & FEATURE_CAM != 0 {
             if !st.allow_camera {
                 notes.push("Kamera ist am Host ausgeschaltet".into());
             } else {
-                match camhub::availability() {
-                    Ok(()) => {
+                match camhub::availability().and_then(|()| self.cam.acquire()) {
+                    Ok(lease) => {
                         feats |= FEATURE_CAM;
-                        want_cam = true;
+                        cam_lease = Some(lease);
                     }
                     Err(why) => notes.push(why),
                 }
@@ -330,9 +330,9 @@ impl Server {
         let _cleanup = SessionCleanup { srv: self.clone(), usess: usess.clone() };
 
         // Kamera: die virtuelle „Zenview Kamera“ existiert, solange diese Sitzung läuft (Bilder kommen erst, wenn der Client sie einschaltet)
-        if want_cam {
+        if let Some(lease) = cam_lease {
             self.access.event(format!("Kamera von {peer_name} steht als „Zenview Kamera“ bereit"));
-            *usess.cam.lock().unwrap() = Some(CamRx { re: video::Reassembler::new(), lease: self.cam.acquire(), last_expire: Instant::now() });
+            *usess.cam.lock().unwrap() = Some(CamRx { re: video::Reassembler::new(), lease, last_expire: Instant::now() });
         }
 
         // Ton-Threads
