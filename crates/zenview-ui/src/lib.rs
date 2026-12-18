@@ -497,6 +497,18 @@ mod web_tests {
     }
 
     #[test]
+    fn no_inline_handlers_in_generated_html() {
+        // Die CSP (script-src 'self') blockiert Inline-Handler; in den JS-Dateien erzeugte Knöpfe müssen data-do/Listener nutzen.
+        for (p, body, _) in ASSETS {
+            if p.ends_with(".js") {
+                for h in ["onclick=\"", "onchange=\"", "oninput=\"", "onsubmit=\"", "onload=\"", "javascript:"] {
+                    assert!(!body.contains(h), "{p} enthält {h}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn index_references_only_embedded_assets() {
         for part in INDEX_HTML.split(['"', '\'']) {
             if part.starts_with("/css/") || part.starts_with("/js/") {

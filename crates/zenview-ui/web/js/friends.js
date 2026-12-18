@@ -2,23 +2,26 @@
 /* Freunde & Geräte (Host-Verwaltung) und die Banner für Rückfragen/aktive Sitzung. */
 function renderBanners(){
   const h=S.host;
-  $("#hdrstate").innerHTML=h.session?`<span class="dot on"></span>${esc(h.session.friend)} verbunden`:(h.hosting_enabled&&S.host_available?`<span class="dot warn"></span>bereit`:"");
+  setHTML($("#hdrstate"),h.session?`<span class="dot on"></span>${esc(h.session.friend)} verbunden`:(h.hosting_enabled&&S.host_available?`<span class="dot warn"></span>bereit`:""));
   let b="";
   for(const p of h.pending){
-    b+=`<div class="banner"><div class="in row sp"><div><b>${esc(p.friend)}</b> (${esc(p.device)}) möchte ${p.kind==="pair"?"dieses neue Gerät koppeln":"sich jetzt verbinden"}.<span class="muted small"> (noch ca. ${Math.max(0,90-p.age_s)} s)</span></div>
-      <div class="row"><button class="btn" onclick="act('decide',{number:${p.id},allow:true})">Zulassen</button><button class="btn sec" onclick="act('decide',{number:${p.id},allow:false})">Ablehnen</button></div></div></div>`;
+    b+=`<div class="banner"><div class="in row sp"><div><b>${esc(p.friend)}</b> (${esc(p.device)}) möchte ${p.kind==="pair"?"dieses neue Gerät koppeln":"sich jetzt verbinden"}.<span class="muted small"> (noch ca. <span class="cd"></span> s)</span></div>
+      <div class="row"><button class="btn" data-do="allow" data-id="${p.id}">Zulassen</button><button class="btn sec" data-do="deny" data-id="${p.id}">Ablehnen</button></div></div></div>`;
   }
   if(h.session){
-    b+=`<div class="banner sess"><div class="in row sp"><div><span class="live">LIVE</span><b>${esc(h.session.friend)}</b> (${esc(h.session.device)}) ist mit diesem PC verbunden · ${Math.floor(h.session.seconds/60)}:${String(h.session.seconds%60).padStart(2,"0")}</div>
-      <button class="btn bad" onclick="act('kick',{},'Getrennt')">Trennen</button></div></div>`;
+    b+=`<div class="banner sess"><div class="in row sp"><div><span class="live">LIVE</span><b>${esc(h.session.friend)}</b> (${esc(h.session.device)}) ist mit diesem PC verbunden · <span id="sess-time"></span></div>
+      <button class="btn bad" data-do="kick">Trennen</button></div></div>`;
   }
-  $("#banners").innerHTML=b;
+  /* Das Banner wird nur neu gezeichnet, wenn sich etwas Wesentliches ändert; die tickenden Zahlen werden einzeln gesetzt. */
+  setHTML($("#banners"),b);
+  document.querySelectorAll("#banners .cd").forEach((el,i)=>{el.textContent=Math.max(0,90-h.pending[i].age_s)});
+  const t=$("#sess-time");if(t&&h.session)t.textContent=Math.floor(h.session.seconds/60)+":"+String(h.session.seconds%60).padStart(2,"0");
 }
 
 function renderFriends(){
   const h=S.host;
-  if(!h.friends.length){$("#friends").innerHTML=`<div class="empty">Noch keine Freunde. Erstelle oben eine Einladung.</div>`;return}
-  $("#friends").innerHTML=h.friends.map(f=>{
+  if(!h.friends.length){$("#friends").html=`<div class="empty">Noch keine Freunde. Erstelle oben eine Einladung.</div>`;return}
+  $("#friends").html=h.friends.map(f=>{
     const q=esc(f.name);
     return `<div class="friend ${f.blocked?"blocked":""}" data-f="${q}">
       <div class="row sp"><div class="row">${ava(f.name)}<div><b style="font-size:15px">${q}</b> ${f.blocked?'<span class="tag bad">gesperrt</span>':""} <span class="small muted">${f.devices.length}/${f.max_devices} Geräte</span></div></div>

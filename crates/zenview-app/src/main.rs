@@ -154,7 +154,23 @@ impl zenview_ui::Backend for AppBackend {
         } else {
             outs.iter().find(|n| n.to_lowercase().contains(&st.mic_output.to_lowercase())).cloned()
         };
-        let v = serde_json::json!({ "outputs": outs, "cable": cable });
+        // Kameraliste etwas seltener (Media-Foundation-Abfrage)
+        static CAMS: Mutex<Option<(std::time::Instant, Vec<String>)>> = Mutex::new(None);
+        let cams = {
+            let mut cc = CAMS.lock().unwrap();
+            match cc.as_ref() {
+                Some((t, v)) if t.elapsed() < std::time::Duration::from_secs(15) => v.clone(),
+                _ => {
+                    #[cfg(windows)]
+                    let v = zenview_cam::capture::list_cameras();
+                    #[cfg(not(windows))]
+                    let v: Vec<String> = Vec::new();
+                    *cc = Some((std::time::Instant::now(), v.clone()));
+                    v
+                }
+            }
+        };
+        let v = serde_json::json!({ "outputs": outs, "inputs": zenview_audio::input_devices(), "cameras": cams, "cable": cable });
         *c = Some((std::time::Instant::now(), v.clone()));
         v
     }

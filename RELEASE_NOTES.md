@@ -1,28 +1,20 @@
-## Zenview v0.1.11 – Testversion (virtuelle Monitore, Monitorwechsel, neues Dashboard)
+## Zenview v0.1.12 – Testversion (Korrektur-Version für v0.1.11)
 
-**Wichtig vorab:** Das Protokoll hat sich geändert (Version 4) – **beide PCs auf v0.1.11 bringen**. Vieles hier ist nur auf Linux und in der Windows-CI (Server ohne GPU und ohne echte Bildschirme) geprüft, **nicht auf echter Hardware**. Bitte melde, was hakt (`zenview-data\zenview.log`).
+**Bitte beide PCs auf v0.1.12 bringen** (v0.1.11 hatte Fehler in der Oberfläche, siehe unten). Das Protokoll ist unverändert (Version 4).
+
+**Behoben (Fehler in v0.1.11)**
+- **„Zulassen“ / „Ablehnen“ / „Trennen“ ließen sich nicht klicken:** Die Hinweisleiste wurde jede Sekunde neu gezeichnet (wegen des Countdowns), dadurch ging der Klick verloren. Außerdem blockierte die Sicherheitsrichtlinie der Oberfläche die eingebauten Klick-Befehle dieser Knöpfe. Jetzt zählt nur noch die Zahl weiter, die Knöpfe bleiben stehen, und alle Knöpfe nutzen erlaubte Handler. Gleiche Ursache: Auswahllisten (z. B. Auflösung beim virtuellen Monitor) klappten beim Aufklappen wieder zu – die ganze Oberfläche zeichnet nur noch neu, wenn sich der Inhalt ändert.
+- Tests dafür: die Oberfläche darf keine Inline-Handler enthalten, und die Sicherheitsrichtlinie muss die eigenen Dateien erlauben (zusätzlich im Browser geprüft).
 
 **Neu**
-- **Fließender Monitorwechsel:** Läuft die Maus am Host über die Kante von Monitor 1 auf Monitor 2, übernimmt das passende Fenster automatisch (fehlt es, öffnet es sich). Kein „Festhängen“ mehr.
-- **Virtuelle Monitore** (Treiber *Virtual Display Driver*, MIT, signiert von der SignPath Foundation, liegt im ZIP im Ordner `vdd\`): im Dashboard oder in der Oberfläche anlegen/entfernen, Auflösung und Hz wählbar, bis zu 4. Gäste nur nach Host-Einstellung `vdisplay` (aus / fragen / erlauben, Standard „fragen“ mit Abfrage am Host).
-  - **Einmalig, optional, Administrator:** *Hosten → Virtuelle Monitore → Einrichten* (installiert den Treiber, trägt „SignPath Foundation“ als vertrauenswürdigen Herausgeber ein). Zenview selbst bleibt ohne Admin. „Entfernen“ macht alles rückgängig.
-- **Dashboard im Stream:** Es öffnet sich **per Klick** (nicht mehr beim Darüberfahren), kleineres Logo, **Einstellungen direkt drin**: Lautstärke in Prozent (Regler, Mausrad), FPS, Bitrate, Auflösung („Übernehmen“ startet das Fenster kurz neu), Monitore inkl. virtueller.
-- **Lautstärke:** Prozentanzeige; 100 % ist jetzt deutlich leiser als früher (−9 dB, quadratische Kennlinie). Alte Einstellungen werden dadurch automatisch leiser.
-- **Tray-Symbol:** Fenster schließen → Zenview läuft im Infobereich der Taskleiste weiter (Klick öffnet, Rechtsklick: „Verbindungen annehmen“ ein/aus, „Beenden“). Abschaltbar unter Optionen → „Start & Tray“.
-- **Autostart beim Anmelden** (nur dein Benutzerkonto, ohne Admin, optional ohne Fenster): Optionen → „Mit Windows starten“.
-- **Hilfe-Tab mit Suchleiste** (Taste `/`): durchsucht Hilfetexte *und* alle Einstellungen, „Zur Einstellung“ springt dorthin; zusätzlich ein Filter über allen Optionen.
-- **Neues Aussehen:** einheitlich „Schwarz mit dunklem Violett als Akzent“, ruhigere Farben in Oberfläche, Dashboard, Animation und Host-Leiste; Oberfläche in Module aufgeteilt und aufgeräumt.
+- **Optionen in Unter-Tabs:** Stream · Geräte & Ton · Virtuelle Monitore · Host · Start & Tray · Einrichtung · Tasten. Die Suche oben filtert über alle Tabs.
+- **Geräte aussuchen:** Ausgabe (Kopfhörer/Lautsprecher), Mikrofon (Eingabe) und Kamera als Auswahlliste statt Texteingabe; auch das Kabel für das Gast-Mikrofon am Host.
+- **Virtuelle Monitore sind jetzt unter Optionen → Virtuelle Monitore** (vorher unten im Tab „Hosten“): „Jetzt einrichten“ (einmalig, Administrator-Abfrage, du siehst vorher genau, was installiert wird), danach Auflösung/Hz wählen, anlegen, entfernen, Gast-Erlaubnis. Die Kamera-Einrichtung steht unter Optionen → Einrichtung.
 
-**Nicht in dieser Version: Verbinden vor der Windows-Anmeldung (Sperrbildschirm).** Das geht nur mit einem Windows-Dienst mit Systemrechten (einmalig Admin, optional) und lässt sich ohne echten Anmeldebildschirm nicht testen – steht als eigene Etappe in der Roadmap. Mit „Mit Windows starten“ ist Zenview ab der Anmeldung bereit.
+**Weiterhin NICHT getestet / nicht vorhanden**
+- Auf echter Hardware ungeprüft: 2-Monitor-Streaming, Monitorwechsel, Dashboard-Neustart, Streamen eines virtuellen Monitors, sichtbares Tray-Symbol, die Geräteauswahl mit echten Geräten.
+- Webcam bleibt experimentell (Windows lehnte das Anlegen auf dem CI-Server mit „Zugriff verweigert“ ab).
+- **Nicht gebaut:** Verbinden vor der Windows-Anmeldung (Windows-Dienst nötig), eigener Audiotreiber (Mikrofon braucht VB-CABLE o. ä.), Encoder für AMD/Intel/CPU (nur NVIDIA/NVENC).
 
-**Was getestet ist**
-- Windows-CI: Autostart-Eintrag in der Registry (schreiben, ersetzen, löschen), Tray-Start bricht ohne Desktop-Shell sauber ab. Treiber-Paket (Hash + Signatur), **Einrichten, Anlegen von zwei virtuellen Monitoren, Moduswechsel und Entfernen laufen durch**; Layout-/Entscheidungslogik (Dashboard, Monitorwechsel), Protokoll, Oberfläche, Lautstärkekurve.
-
-**Was NICHT getestet ist / bekannte Probleme (ehrlich)**
-- Das **sichtbare Tray-Symbol und sein Menü** auf einem echten Desktop.
-- Streamen von **2 Monitoren**, der **Monitorwechsel** (Fokus/Maus-Übergabe) und das **Dashboard-Neustarten** auf echter Hardware.
-- **Streamen eines virtuellen Monitors** mit NVIDIA-Karte; ob Windows ihn der NVIDIA-GPU zuweist, hängt von deinen Grafikeinstellungen ab. Im Windows-Eventlog der CI-Maschine standen Abstürze des Treiber-Prozesses (dort gibt es keine GPU) – auf echter Hardware offen.
-- **Webcam** (v0.1.10) bleibt experimentell: Windows lehnt das Anlegen der virtuellen Kamera auf dem CI-Server mit „Zugriff verweigert“ ab; auf echtem Windows 11 ungeprüft.
-- **Mikrofon zum Host** braucht weiterhin ein virtuelles Kabel (z. B. VB-CABLE, nicht dabei). Ein eigener Zenview-Audiotreiber ist **nicht** enthalten (Begründung in der README).
-- Encoder: nur **NVIDIA (NVENC)**. Unterstützung für beliebige GPUs und reine CPU steht in der Roadmap (README), ist aber **nicht** in dieser Version.
-- Bestätigung von dir für Ton, Mikrofon, Mehrfachfenster aus v0.1.8–0.1.10 steht noch aus.
+### Was seit v0.1.10 neu ist (aus v0.1.11)
+Fließender Monitorwechsel, virtuelle Monitore (signierter MIT-Treiber im Ordner `vdd\`), Dashboard mit Einstellungen per Klick, Lautstärke in Prozent und deutlich leiser, Schwarz-Violett-Design, Tray-Symbol, Autostart beim Anmelden, Hilfe mit Suche.

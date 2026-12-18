@@ -133,3 +133,13 @@ input[type=search]:focus{outline:none;border-color:var(--accent)}
 .hit .tag{font-size:11px;color:var(--accent);margin-right:6px;text-transform:uppercase;letter-spacing:.04em}
 .hit button{margin-top:6px}
 mark{background:var(--accent-dim,#4a3878);color:var(--text);border-radius:3px;padding:0 2px}
+
+.subnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.subnav button{background:var(--card);border:1px solid var(--line);color:var(--mute);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
+.subnav button:hover{color:var(--text)}
+.subnav button.on{background:var(--accent-dim,#4a3878);border-color:var(--accent);color:var(--text)}
+.spanel{display:none}.spanel.on{display:block}
+#t-settings.searching .spanel{display:block}
+#t-settings.searching .spanel.hide,.spanel.hide{display:none!important}
+#t-settings.searching #snav{opacity:.45;pointer-events:none}
+.devsel{max-width:340px}

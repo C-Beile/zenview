@@ -16,6 +16,19 @@ function toast(msg,bad){const t=$("#toast");t.textContent=msg;t.className="show"
 async function act(path,body,okmsg){try{const r=await api(path,body);if(okmsg)toast(okmsg);await refresh();return r}catch(e){toast(e.message,true);await refresh().catch(()=>{});return null}}
 async function refresh(){S=await api("state");render()}
 
+/* innerHTML nur setzen, wenn sich der Inhalt wirklich geändert hat: Die Oberfläche fragt jede Sekunde ab; würde sie
+   jedes Mal neu zeichnen, ginge ein Klick verloren (Knopf wird zwischen Drücken und Loslassen ausgetauscht). */
+function setHTML(el,html){if(el._html===html)return false;el._html=html;el.innerHTML=html;return true}
+Object.defineProperty(Element.prototype,"html",{set(v){setHTML(this,v)}});
+/* Knöpfe in erzeugtem HTML: data-do statt onclick (die Content-Security-Policy erlaubt keine Inline-Handler). */
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-do]");if(!b)return;
+  const d=b.dataset.do,id=+b.dataset.id;
+  if(d==="allow")act("decide",{number:id,allow:true});
+  else if(d==="deny")act("decide",{number:id,allow:false});
+  else if(d==="kick")act("kick",{},"Getrennt");
+  else if(d==="copy-link"&&S&&S.link)copyText(S.link.address);
+});
 function gotoTab(t){
   document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x.dataset.t===t));
   document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="t-"+t));

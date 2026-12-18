@@ -66,13 +66,7 @@
     <h2>Meine Bildschirme</h2>
     <p class="sub" id="mon-sub"></p>
     <div class="mons" id="host-mons"></div>
-    <div id="vd-box"></div>
-  </div>
-
-  <div class="card" id="setup-card">
-    <h2>Einmalige Einrichtung <span class="tag">optional</span></h2>
-    <p class="sub">Zenview läuft ohne Administratorrechte. Für zwei Zusatzfunktionen braucht Windows einmalig eine Erlaubnis; danach nie wieder. Du siehst vorher genau, was installiert wird.</p>
-    <div id="setup-box"></div>
+    <p class="small muted" style="margin-top:10px">Zusätzliche (virtuelle) Bildschirme anlegen: <a href="#" id="to-vd">Optionen → Virtuelle Monitore</a></p>
   </div>
 
   <div class="card" id="reach-card">
@@ -81,12 +75,6 @@
     <p class="sub">Damit sich Freunde in anderen Netzwerken verbinden können.</p>
     <div id="reach-status"></div>
     <div id="reach-addrs" style="margin-top:10px"></div>
-  </div>
-
-  <div class="card" id="audio-card">
-    <h2>Ton &amp; Mikrofon</h2>
-    <p class="sub">Der Ton dieses PCs geht zum Gast. Das Mikrofon des Gastes spielt Zenview in ein virtuelles Audiokabel – das wählst du in Discord/Teams als Mikrofon.</p>
-    <div id="audio-box"></div>
   </div>
 
   <div class="card">
@@ -122,10 +110,60 @@
 <section id="t-settings">
   <div class="card">
     <input type="search" id="set-q" placeholder="Alle Einstellungen durchsuchen …  (z. B. Ton, Tray, Bitrate)" autocomplete="off">
+    <div class="subnav" id="snav">
+      <button data-s="stream" class="on">Stream</button>
+      <button data-s="dev">Geräte &amp; Ton</button>
+      <button data-s="vd">Virtuelle Monitore</button>
+      <button data-s="host">Host</button>
+      <button data-s="app">Start &amp; Tray</button>
+      <button data-s="setup">Einrichtung</button>
+      <button data-s="keys">Tasten</button>
+    </div>
   </div>
-  <div class="card">
-    <h2>Tastenkombinationen im Stream-Fenster</h2>
-    <p class="sub">Gelten im Stream-Fenster und werden nicht an den Host weitergegeben. Das Dashboard öffnest du mit einem Klick auf die Statuskapsel oben im Fenster.</p>
+  <div id="set-panels">
+  <div class="spanel on" id="sp-stream">
+    <div class="card">
+      <div class="row sp"><div><h2>Stream</h2><p class="sub" style="margin:0">Gilt für deine nächsten Verbindungen. Bildrate, Bandbreite und Auflösung änderst du auch direkt im Stream-Dashboard.</p></div>
+        <button class="btn sec small" id="cs-reset">Auf Standard</button></div>
+      <div id="set-stream"></div>
+    </div>
+  </div>
+  <div class="spanel" id="sp-dev">
+    <div class="card"><h2>Meine Geräte (Client)</h2>
+      <p class="sub">Welche Geräte dieses Computers du im Stream nutzt: Kopfhörer/Lautsprecher (Ausgabe), Mikrofon/Headset (Eingabe) und Kamera. „Standard“ = das, was Windows gerade als Standard hat.</p>
+      <div id="set-dev-c"></div></div>
+    <div class="card"><h2>Gäste an meinem PC (Host)</h2>
+      <p class="sub">Was Gäste an diesem PC dürfen: Ton hören, ihr Mikrofon in ein virtuelles Kabel sprechen, ihre Kamera als virtuelle Kamera zeigen.</p>
+      <div id="set-dev-h"></div>
+      <div id="audio-box" style="margin-top:12px"></div></div>
+  </div>
+  <div class="spanel" id="sp-vd">
+    <div class="card"><h2>Virtuelle Monitore</h2>
+      <p class="sub">Zusätzliche Bildschirme, die es am PC nicht gibt – auch ohne angeschlossenen Monitor. Freunde öffnen sie wie echte Bildschirme. Auflösung und Bildwiederholrate bestimmst du selbst. Einmal vorab einrichten (Administrator-Abfrage), danach geht alles ohne Admin.</p>
+      <div id="vd-box"></div></div>
+  </div>
+  <div class="spanel" id="sp-host">
+    <div class="card"><h2>Host</h2>
+      <p class="sub">Port, Bandbreite, Bildrate, Fehlerkorrektur und Netz-Einstellungen wirken nach einem Neustart von Zenview. „Verbindungen annehmen“ und „neue Geräte bestätigen“ sofort.</p>
+      <div id="set-host"></div></div>
+  </div>
+  <div class="spanel" id="sp-app">
+    <div class="card"><h2>Start &amp; Tray</h2>
+      <p class="sub">Wie sich Zenview in Windows verhält. Alles nur für dein Benutzerkonto, ohne Administratorrechte.</p>
+      <div id="set-app"></div></div>
+  </div>
+  <div class="spanel" id="sp-setup">
+    <div class="card" id="setup-card">
+    <h2>Einmalige Einrichtung <span class="tag">optional</span></h2>
+    <p class="sub">Zenview läuft ohne Administratorrechte. Für zwei Zusatzfunktionen braucht Windows einmalig eine Erlaubnis; danach nie wieder. Du siehst vorher genau, was installiert wird.</p>
+    <div id="setup-box"></div>
+  </div>
+
+  </div>
+  <div class="spanel" id="sp-keys">
+    <div class="card">
+      <h2>Tastenkombinationen im Stream-Fenster</h2>
+      <p class="sub">Gelten im Stream-Fenster und werden nicht an den Host weitergegeben. Das Dashboard öffnest du auch mit einem Klick auf die Statuskapsel oben im Fenster.</p>
     <div class="keys">
       <div class="key"><span>Dashboard auf-/zuklappen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd></span></div>
       <div class="key"><span>Maus fangen / lösen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd></span></div>
@@ -136,17 +174,9 @@
       <div class="key"><span>Weiteren Bildschirm öffnen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></span></div>
       <div class="key"><span>Dieses Fenster trennen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span></div>
     </div>
-    <div class="small muted" style="margin-top:10px">Die Tastenkombinationen sind fest eingebaut, ändern kann man sie noch nicht.</div>
+      <div class="small muted" style="margin-top:10px">Die Tastenkombinationen sind fest eingebaut, ändern kann man sie noch nicht.</div>
+    </div>
   </div>
-  <div class="card">
-    <div class="row sp"><div><h2>Stream-Einstellungen (Client)</h2><p class="sub" style="margin:0">Gelten für deine nächsten Verbindungen. Bildrate, Bandbreite und Auflösung änderst du auch direkt im Stream-Dashboard.</p></div>
-      <button class="btn sec small" id="cs-reset">Auf Standard</button></div>
-    <div id="cs"></div>
-  </div>
-  <div class="card">
-    <h2>Host-Einstellungen</h2>
-    <p class="sub">Port, Bandbreite, Bildrate, Fehlerkorrektur und Eingabe-Freigaben wirken nach einem Neustart von Zenview. „Verbindungen annehmen“, „neue Geräte bestätigen“ und „virtuelle Monitore“ sofort.</p>
-    <div id="hs"></div>
   </div>
 </section>
 

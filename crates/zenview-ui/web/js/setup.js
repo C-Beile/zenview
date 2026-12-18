@@ -50,7 +50,7 @@ function renderSetup(){
   const open=[];
   if(V&&V.state==="not_installed"&&V.bundled)open.push("vdisplay");
   if(C&&C.state==="not_installed")open.push("camera");
-  $("#setup-box").innerHTML=rows.join("")+(open.length>1?`<div class="row" style="margin-top:10px"><button class="btn" id="setup-all">Alles einrichten (eine Abfrage)</button><span class="small muted">Zeigt dir vorher, was installiert wird.</span></div>`:"");
+  $("#setup-box").html=rows.join("")+(open.length>1?`<div class="row" style="margin-top:10px"><button class="btn" id="setup-all">Alles einrichten (eine Abfrage)</button><span class="small muted">Zeigt dir vorher, was installiert wird.</span></div>`:"");
   document.querySelectorAll("[data-setup]").forEach(b=>b.onclick=()=>runSetup([b.dataset.setup],b.dataset.install==="1",b));
   const all=$("#setup-all");if(all)all.onclick=()=>runSetup(open,true,all);
 }
@@ -61,15 +61,19 @@ function modeOptions(V){
 }
 function renderVirtual(){
   const V=S.vdisplay,box=$("#vd-box");
-  if(!S.host_available||!V){box.innerHTML="";return}
+  if(!S.host_available){box.html='<div class="note warn">Virtuelle Monitore gibt es nur auf einem Windows-PC, der hosten kann.</div>';return}
+  if(!V){box.html="";return}
   if(box.contains(document.activeElement)&&document.activeElement.tagName!=="BUTTON")return; // nicht stören, während getippt wird
   if(V.state!=="ready"){
-    box.innerHTML=V.state==="not_installed"?`<div class="note warn">Virtuelle Monitore sind noch nicht eingerichtet. ${V.bundled?"Unten unter „Einmalige Einrichtung“ geht das mit einem Klick.":"Das Treiberpaket fehlt in diesem Download."}</div>`
-      :`<div class="note warn">${esc(V.text||"")}</div>`;
+    if(V.state==="not_installed"){
+      box.html=`<div class="note warn"><div class="row sp"><div class="grow"><b>Noch nicht eingerichtet.</b><div class="small muted">${V.bundled?"Einmalig nötig: Windows fragt nach Administratorrechten, davor siehst du genau, was installiert wird. Zenview selbst bleibt ohne Admin. Rückgängig jederzeit möglich.":"Das Treiberpaket (Ordner „vdd“ neben der Zenview.exe) fehlt in diesem Download."}</div></div>
+        ${V.bundled?'<button class="btn" id="vd-install">Jetzt einrichten</button>':""}</div></div>`;
+      const b=$("#vd-install");if(b)b.onclick=()=>runSetup(["vdisplay"],true,b);
+    }else box.html=`<div class="note warn">${esc(V.text||"")}</div>`;
     return;
   }
   const mode=V.guests;
-  box.innerHTML=`<h3>Virtuellen Monitor anlegen</h3>
+  box.html=`<h3>Virtuellen Monitor anlegen</h3>
     <div class="row">
       <select id="vd-mode">${modeOptions(V)}</select>
       <span id="vd-custom" class="row" style="display:none;gap:6px"><input type="number" id="vd-w" value="1920" min="640" max="7680" step="2" style="width:84px"> × <input type="number" id="vd-h" value="1080" min="480" max="4320" step="2" style="width:84px"> <input type="number" id="vd-hz" value="60" min="24" max="240" style="width:70px"> Hz</span>
@@ -79,6 +83,7 @@ function renderVirtual(){
     </div>
     <div class="row" style="margin-top:12px"><span>Gäste dürfen virtuelle Monitore anlegen:</span>
       <select id="vd-guests"><option value="aus" ${mode==="aus"?"selected":""}>Nein</option><option value="fragen" ${mode==="fragen"?"selected":""}>Ja, ich bestätige jedes Mal</option><option value="erlauben" ${mode==="erlauben"?"selected":""}>Ja, ohne Nachfrage</option></select></div>
+    <div class="small muted" style="margin-top:8px"><button class="btn sec small" id="vd-uninstall">Treiber entfernen</button></div>
     <div class="small muted" style="margin-top:8px">Hinweis: Damit ein virtueller Monitor gestreamt werden kann, muss er an deiner Grafikkarte hängen; Zenview nutzt dafür die Standard-Einstellung des Treibers.</div>`;
   const sel=$("#vd-mode");
   sel.onchange=()=>$("#vd-custom").style.display=sel.value==="custom"?"flex":"none";
@@ -91,5 +96,6 @@ function renderVirtual(){
     if(r)toast("Virtueller Monitor angelegt ✔");
   };
   $("#vd-rm").onclick=async e=>{e.target.disabled=true;const r=await act("vdisplay/remove",{});if(r)toast("Virtueller Monitor entfernt")};
+  $("#vd-uninstall").onclick=e=>runSetup(["vdisplay"],false,e.target);
   $("#vd-guests").onchange=e=>act("settings/host",{key:"vdisplay",value:e.target.value},"Gespeichert ✔");
 }

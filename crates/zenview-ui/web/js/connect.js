@@ -12,14 +12,14 @@ function renderConnect(){
     <button class="btn" data-connect="${esc(x.name)}">Verbinden</button>
     ${mons.length>1?`<button class="btn sec" data-all="${esc(x.name)}" title="Alle ${mons.length} Bildschirme in eigenen Fenstern öffnen">Alle</button>`:""}
     <button class="btn sec icon" data-forget="${esc(x.name)}" title="Host entfernen">✕</button></div>${monHtml}</div>`};
-  $("#hosts").innerHTML=s.client.hosts.length?s.client.hosts.map(hostRow).join(""):`<div class="empty">Noch kein Host gekoppelt – unten kannst du einen koppeln.</div>`;
+  $("#hosts").html=s.client.hosts.length?s.client.hosts.map(hostRow).join(""):`<div class="empty">Noch kein Host gekoppelt – unten kannst du einen koppeln.</div>`;
 
   // Schnellstart: zuletzt verbundener Host, ein Klick
   const qh=s.client.hosts.find(x=>x.recent),qc=$("#quick-card");
   if(qh){
     const r=qh.recent;
     qc.style.display="block";
-    qc.innerHTML=`<div class="quick">${ava(qh.name)}<div class="grow"><div class="small muted">Weiter wo du warst</div><h2>${esc(qh.name)}</h2><div class="small muted">zuletzt ${ago(r.at_unix)}${r.all?" · alle Bildschirme":(r.monitor!=null?" · Monitor "+(r.monitor+1):"")}</div></div>
+    qc.html=`<div class="quick">${ava(qh.name)}<div class="grow"><div class="small muted">Weiter wo du warst</div><h2>${esc(qh.name)}</h2><div class="small muted">zuletzt ${ago(r.at_unix)}${r.all?" · alle Bildschirme":(r.monitor!=null?" · Monitor "+(r.monitor+1):"")}</div></div>
       <button class="btn big" id="quick-go">Verbinden</button>${(qh.monitors||[]).length>1?`<button class="btn sec big" id="quick-all">Alle Bildschirme</button>`:""}</div>`;
     $("#quick-go").onclick=async e=>{e.target.disabled=true;await act("client/connect",{name:qh.name,monitor:r.all?null:r.monitor,all:!!r.all},"Öffne Fenster …");e.target.disabled=false};
     const qa=$("#quick-all");if(qa)qa.onclick=()=>act("client/connect",{name:qh.name,all:true},"Öffne alle Bildschirme …");

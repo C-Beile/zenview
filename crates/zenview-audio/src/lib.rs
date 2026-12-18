@@ -23,6 +23,18 @@ pub fn output_devices() -> Vec<String> {
     }
 }
 
+/// Namen der aktiven Eingabegeräte (Mikrofone, Headsets).
+pub fn input_devices() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        wasapi::list_devices(wasapi::Flow::Capture)
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 /// Findet unter den Ausgabegeräten ein bekanntes virtuelles Kabel.
 pub fn pick_virtual_cable<'a>(devices: &'a [String]) -> Option<&'a String> {
     devices.iter().find(|d| {
