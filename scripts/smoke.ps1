@@ -57,6 +57,18 @@ try {
     if (-not $st.host_available) { Fail "Host nicht verfügbar:`n$(Get-Content "$root\app\zenview.log" -Raw)" }
     Write-Host "Oberfläche läuft, device_bound=$($st.host.device_bound)"
     if (-not $st.host.device_bound) { Fail "Schlüssel ist nicht per DPAPI gebunden" }
+    # Die Oberfläche muss die Windows-Funktionen wirklich kennen (nicht nur die Standard-Antworten ohne Windows-Anbindung)
+    if (-not $st.vdisplay -or -not $st.vdisplay.state) { Fail "state.vdisplay fehlt: die Anwendung liefert keine Auskunft zu virtuellen Monitoren" }
+    if (-not $st.camera -or -not $st.camera.state) { Fail "state.camera fehlt" }
+    if ($null -eq $st.audio -or $null -eq $st.audio.inputs -and $null -eq $st.audio.outputs) { Fail "state.audio fehlt" }
+    if ($st.accent -notmatch '^#[0-9a-f]{6}$') { Fail "state.accent ungültig: $($st.accent)" }
+    Write-Host "Windows-Anbindung: vdisplay=$($st.vdisplay.state), camera=$($st.camera.state), accent=$($st.accent)"
+    foreach ($a in "/css/app.css", "/js/core.js", "/js/theme.js") {
+        $ar = Invoke-WebRequest "$base$a" -SkipHttpErrorCheck
+        if ($ar.StatusCode -ne 200) { Fail "Datei $a nicht erreichbar ($($ar.StatusCode))" }
+    }
+    $csp = (Invoke-WebRequest "$base/" -SkipHttpErrorCheck).Headers["Content-Security-Policy"]
+    if ("$csp" -notmatch "script-src 'self'" -or "$csp" -notmatch "style-src 'self'") { Fail "CSP erlaubt die eigenen Dateien nicht: $csp" }
     Invoke-RestMethod -Method Post "$base/api/invite" -Headers $h -ContentType "application/json" -Body '{"friend":"Tester"}' | Out-Null
     $pin = (Invoke-RestMethod "$base/api/state" -Headers $h).host.invite.pin
     $env:ZENVIEW_DIR = "$root\friend"

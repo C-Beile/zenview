@@ -66,7 +66,7 @@ struct FrameSource {
     reader: Option<camera::FrameReader>,
     path: std::path::PathBuf,
     idle: Vec<u8>,
-    buf: Vec<u8>,
+    keeper: camera::FrameKeeper,
     last_try: Option<Instant>,
 }
 
@@ -80,7 +80,7 @@ impl FrameSource {
         };
         let mut idle = vec![0u8; camera::NV12_BYTES];
         camera::fill_idle(&mut idle);
-        FrameSource { map: None, reader: None, path, idle, buf: vec![0u8; camera::NV12_BYTES], last_try: None }
+        FrameSource { map: None, reader: None, path, idle, keeper: camera::FrameKeeper::new(), last_try: None }
     }
 
     /// Aktuelles Bild (NV12, 1280×720) oder die „Kein Signal“-Fläche.
@@ -93,14 +93,16 @@ impl FrameSource {
                 self.map = Some(m);
             }
         }
-        if let Some(r) = &self.reader {
-            if let Some(f) = r.read(&mut self.buf) {
-                if camera::is_fresh(f.ts_ms, now_ms(), STALE_MS) {
-                    return &self.buf;
-                }
-            }
+        // Der Keeper behält das letzte vollständige Bild, wenn ein Leseversuch scheitert (kein Aufblitzen von „Kein Signal“).
+        let have = match &self.reader {
+            Some(r) => self.keeper.frame(r, now_ms(), STALE_MS).is_some(),
+            None => false,
+        };
+        if have {
+            self.keeper.last()
+        } else {
+            &self.idle
         }
-        &self.idle
     }
 }
 

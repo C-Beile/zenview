@@ -88,7 +88,7 @@ impl zenview_ui::Backend for AppBackend {
                 if let Ok(list) = zenview_host::gfx::enumerate_monitors() {
                     c.1 = list
                         .iter()
-                        .map(|m| serde_json::json!({ "index": m.index, "name": m.name, "width": m.width(), "height": m.height(), "hz": m.refresh_hz, "primary": m.rect.left == 0 && m.rect.top == 0 }))
+                        .map(|m| serde_json::json!({ "index": m.index, "name": m.name, "width": m.width(), "height": m.height(), "hz": m.refresh_hz, "primary": m.rect.left == 0 && m.rect.top == 0, "virt": m.virt }))
                         .collect();
                 }
                 c.0 = std::time::Instant::now();
@@ -198,6 +198,76 @@ impl zenview_ui::Backend for AppBackend {
         #[cfg(not(windows))]
         serde_json::Value::Null
     }
+    fn vdisplay_info(&self) -> serde_json::Value {
+        #[cfg(windows)]
+        {
+            static CACHE: Mutex<Option<(std::time::Instant, serde_json::Value)>> = Mutex::new(None);
+            let mut c = CACHE.lock().unwrap();
+            if let Some((t, v)) = c.as_ref() {
+                if t.elapsed() < std::time::Duration::from_secs(2) {
+                    return v.clone();
+                }
+            }
+            use zenview_vdd::Status;
+            let (state, text) = match zenview_vdd::status() {
+                Status::Ready => ("ready", "Der Treiber ist eingerichtet und bereit.".to_string()),
+                Status::NotInstalled { bundled: true } => ("not_installed", "Noch nicht eingerichtet. Einmalig nötig (Administrator-Abfrage), danach nie wieder.".to_string()),
+                Status::NotInstalled { bundled: false } => ("not_installed", "Das Treiberpaket (Ordner „vdd“ neben der Zenview.exe) fehlt in diesem Download.".to_string()),
+                Status::NotResponding => ("not_responding", "Der Treiber ist eingerichtet, antwortet aber nicht. Ein Neustart von Windows oder erneutes Einrichten hilft meist.".to_string()),
+                Status::Unsupported => ("unsupported", "Gibt es nur unter Windows.".to_string()),
+            };
+            let guests = zenview_proto::settings::HostSettings::load().unwrap_or_default().vdisplay;
+            let v = serde_json::json!({
+                "state": state, "text": text, "bundled": zenview_vdd::bundle_dir().is_some(),
+                "count": zenview_vdd::virtual_displays().len(), "max": zenview_vdd::MAX_VIRTUAL,
+                "presets": zenview_vdd::PRESETS.iter().map(|m| serde_json::json!({ "width": m.width, "height": m.height, "hz": m.hz })).collect::<Vec<_>>(),
+                "guests": guests,
+            });
+            *c = Some((std::time::Instant::now(), v.clone()));
+            v
+        }
+        #[cfg(not(windows))]
+        serde_json::Value::Null
+    }
+    fn vdisplay_add(&self, width: u32, height: u32, hz: u32) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let r = zenview_host::vdisplay::add_local(zenview_vdd::Mode { width, height, hz });
+            self.monitor_cache.lock().unwrap().0 = std::time::Instant::now() - std::time::Duration::from_secs(60);
+            r
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (width, height, hz);
+            Err("Virtuelle Monitore gibt es nur unter Windows.".into())
+        }
+    }
+    fn vdisplay_remove(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let r = zenview_host::vdisplay::remove_local();
+            self.monitor_cache.lock().unwrap().0 = std::time::Instant::now() - std::time::Duration::from_secs(60);
+            r
+        }
+        #[cfg(not(windows))]
+        Err("Virtuelle Monitore gibt es nur unter Windows.".into())
+    }
+    fn admin_setup(&self, components: &[String], install: bool) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let arg = format!("admin-setup {} {}", if install { "install" } else { "uninstall" }, components.join(","));
+            match zenview_cam::vcam::run_elevated(&arg) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err("Die Einrichtung ist fehlgeschlagen (Details in zenview.log im Konfigurationsordner).".into()),
+                Err(e) => Err(format!("{e:#}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (components, install);
+            Err("Die Einrichtung gibt es nur unter Windows.".into())
+        }
+    }
     fn camera_setup(&self, install: bool) -> Result<(), String> {
         #[cfg(windows)]
         {
@@ -289,7 +359,32 @@ fn main() {
     zenview_proto::theme::load();
     install_crash_log();
 
-    // Einmalige, optionale Einrichtung der virtuellen Kamera (wird mit Administratorrechten gestartet)
+    // Einmalige, optionale Einrichtung der Zusatzkomponenten (wird mit Administratorrechten gestartet):
+    // `admin-setup install|uninstall camera,vdisplay`
+    #[cfg(windows)]
+    if args.first().map(String::as_str) == Some("admin-setup") {
+        let install = args.get(1).map(String::as_str) == Some("install");
+        let mut failed = false;
+        for comp in args.get(2).map(String::as_str).unwrap_or("").split(',').filter(|c| !c.is_empty()) {
+            let r = match (comp, install) {
+                ("camera", true) => zenview_cam::vcam::install_work(),
+                ("camera", false) => zenview_cam::vcam::uninstall_work(),
+                ("vdisplay", true) => zenview_vdd::install_work(),
+                ("vdisplay", false) => zenview_vdd::uninstall_work(),
+                _ => Err(anyhow::anyhow!("unbekannte Komponente '{comp}'")),
+            };
+            match r {
+                Ok(()) => log::info!("Einrichtung: {comp} {}", if install { "eingerichtet" } else { "entfernt" }),
+                Err(e) => {
+                    log::error!("Einrichtung: {comp} fehlgeschlagen: {e:#}");
+                    failed = true;
+                }
+            }
+        }
+        std::process::exit(if failed { 1 } else { 0 });
+    }
+
+    // (Alt) Einrichtung der virtuellen Kamera allein (wird mit Administratorrechten gestartet)
     #[cfg(windows)]
     if matches!(args.first().map(String::as_str), Some("vcam-install" | "vcam-uninstall")) {
         let install = args[0] == "vcam-install";

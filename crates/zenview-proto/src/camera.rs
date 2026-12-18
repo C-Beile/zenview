@@ -176,18 +176,43 @@ impl FrameReader {
         unsafe { AtomicU64::from_ptr(self.base.add(off) as *mut u64) }
     }
 
+    /// Kopf lesen, ohne Bilddaten zu kopieren: (seq, ts_ms, aktiv). `None`, wenn die Datei ungültig ist oder gerade
+    /// geschrieben wird.
+    pub fn peek(&self) -> Option<(u64, u64, bool)> {
+        unsafe {
+            if std::ptr::read_volatile(self.base as *const u32) != MAGIC || std::ptr::read_volatile(self.base.add(4) as *const u32) != VERSION {
+                return None;
+            }
+            let s1 = self.atomic(OFF_SEQ).load(Ordering::SeqCst);
+            if s1 == 0 || s1 % 2 == 1 {
+                return None;
+            }
+            let flags = std::ptr::read_volatile(self.base.add(OFF_FLAGS) as *const u32);
+            let ts = self.atomic(OFF_TS).load(Ordering::SeqCst);
+            if self.atomic(OFF_SEQ).load(Ordering::SeqCst) != s1 {
+                return None;
+            }
+            Some((s1, ts, flags & FLAG_ACTIVE != 0))
+        }
+    }
+
     /// Kopiert das aktuelle Bild nach `out`. `None`, wenn die Datei ungültig ist, gerade keine Übertragung
-    /// läuft oder (nach mehreren Versuchen) kein konsistenter Stand gelesen werden konnte.
+    /// läuft oder (nach Geduld) kein konsistenter Stand gelesen werden konnte. Der Schreiber braucht für ein Bild
+    /// unter einer Millisekunde; der Leser wartet deshalb bis zu etwa 20 ms, statt gleich aufzugeben
+    /// (aufgegeben = „Kein Signal“-Aufblitzen im Bild).
     pub fn read(&self, out: &mut [u8]) -> Option<ReadFrame> {
         assert!(out.len() >= NV12_BYTES);
         unsafe {
             if std::ptr::read_volatile(self.base as *const u32) != MAGIC || std::ptr::read_volatile(self.base.add(4) as *const u32) != VERSION {
                 return None;
             }
-            for _ in 0..8 {
+            for attempt in 0..100 {
                 let s1 = self.atomic(OFF_SEQ).load(Ordering::SeqCst);
-                if s1 == 0 || s1 % 2 == 1 {
-                    std::thread::yield_now();
+                if s1 == 0 {
+                    return None; // noch nie geschrieben
+                }
+                if s1 % 2 == 1 {
+                    Self::pause(attempt);
                     continue;
                 }
                 let flags = std::ptr::read_volatile(self.base.add(OFF_FLAGS) as *const u32);
@@ -197,9 +222,67 @@ impl FrameReader {
                 if s1 == s2 {
                     return if flags & FLAG_ACTIVE != 0 { Some(ReadFrame { seq: s1, ts_ms: ts }) } else { None };
                 }
+                Self::pause(attempt);
             }
         }
         None
+    }
+
+    fn pause(attempt: u32) {
+        if attempt < 4 {
+            std::thread::yield_now();
+        } else {
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+    }
+}
+
+/// Hält das letzte vollständige Kamerabild fest. Ein einzelner misslungener Leseversuch (Schreiber gerade mitten im
+/// Bild) liefert dann das vorherige Bild statt der „Kein Signal“-Fläche – das war die Ursache für das Flackern.
+pub struct FrameKeeper {
+    good: Vec<u8>,
+    scratch: Vec<u8>,
+    seq: u64,
+    ts_ms: u64,
+    have: bool,
+}
+
+impl FrameKeeper {
+    pub fn new() -> FrameKeeper {
+        FrameKeeper { good: vec![0; NV12_BYTES], scratch: vec![0; NV12_BYTES], seq: 0, ts_ms: 0, have: false }
+    }
+
+    /// Das zuletzt von `frame` gelieferte Bild.
+    pub fn last(&self) -> &[u8] {
+        &self.good
+    }
+
+    /// Aktuelles Bild, wenn es eines gibt, das noch frisch ist; sonst `None` (Aufrufer zeigt „Kein Signal“).
+    pub fn frame(&mut self, reader: &FrameReader, now_ms: u64, stale_ms: u64) -> Option<&[u8]> {
+        match reader.peek() {
+            Some((_, _, false)) => self.have = false, // Übertragung beendet
+            Some((seq, ts, true)) if self.have && seq == self.seq => {
+                self.ts_ms = ts; // dasselbe Bild noch einmal (kein Kopieren nötig)
+            }
+            _ => {
+                // neues Bild oder unklarer Zustand: lesen; bei Misserfolg bleibt das letzte gute Bild stehen
+                if let Some(f) = reader.read(&mut self.scratch) {
+                    std::mem::swap(&mut self.good, &mut self.scratch);
+                    self.seq = f.seq;
+                    self.ts_ms = f.ts_ms;
+                    self.have = true;
+                } else if reader.peek().map(|p| !p.2).unwrap_or(false) {
+                    self.have = false;
+                }
+            }
+        }
+        (self.have && is_fresh(self.ts_ms, now_ms, stale_ms)).then_some(&self.good[..])
+    }
+}
+
+impl Default for FrameKeeper {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -241,6 +324,59 @@ mod tests {
         let uv = OUT_W as usize * OUT_H as usize + (OUT_H as usize / 4) * OUT_W as usize + (OUT_W as usize / 2 & !1);
         assert!(out[uv + 1] > 200, "V(rot)={}", out[uv + 1]);
         assert!(out[uv] < 128, "U(rot)={}", out[uv]);
+    }
+
+    #[test]
+    fn keeper_never_shows_idle_while_writer_runs_and_never_tears() {
+        use std::sync::atomic::{AtomicBool, Ordering as O};
+        use std::sync::Arc;
+        let mut backing = vec![0u64; FILE_BYTES / 8 + 1];
+        let base = backing.as_mut_ptr() as *mut u8;
+        let addr = base as usize;
+        let mut w = unsafe { FrameWriter::new(base) };
+        let mut first = vec![1u8; NV12_BYTES];
+        w.publish(&first, 1_000);
+        let stop = Arc::new(AtomicBool::new(false));
+        let st = stop.clone();
+        let t = std::thread::spawn(move || {
+            let mut n = 2u8;
+            while !st.load(O::SeqCst) {
+                first.fill(n);
+                w.publish(&first, 1_000);
+                n = n.wrapping_add(1).max(1);
+                std::thread::sleep(std::time::Duration::from_millis(2)); // viel schneller als jede echte Kamera
+            }
+        });
+        let reader = unsafe { FrameReader::new(addr as *const u8) };
+        let mut keeper = FrameKeeper::new();
+        let mut shown = 0;
+        for _ in 0..600 {
+            let f = keeper.frame(&reader, 1_000, 3_000).expect("kein Aufblitzen von Kein-Signal erlaubt");
+            assert!(f.iter().all(|&b| b == f[0]), "zerrissenes Bild");
+            shown += 1;
+            std::thread::sleep(std::time::Duration::from_micros(500));
+        }
+        stop.store(true, O::SeqCst);
+        t.join().unwrap();
+        assert_eq!(shown, 600);
+    }
+
+    #[test]
+    fn keeper_goes_idle_when_stale_or_inactive() {
+        let mut backing = vec![0u64; FILE_BYTES / 8 + 1];
+        let base = backing.as_mut_ptr() as *mut u8;
+        let mut w = unsafe { FrameWriter::new(base) };
+        let reader = unsafe { FrameReader::new(base as *const u8) };
+        let mut k = FrameKeeper::new();
+        assert!(k.frame(&reader, 0, 3000).is_none(), "noch nie geschrieben");
+        w.publish(&vec![9u8; NV12_BYTES], 100);
+        assert_eq!(k.frame(&reader, 200, 3000).unwrap()[0], 9);
+        assert_eq!(k.frame(&reader, 300, 3000).unwrap()[0], 9, "gleiches Bild noch einmal");
+        assert!(k.frame(&reader, 5000, 3000).is_none(), "zu alt");
+        w.publish(&vec![7u8; NV12_BYTES], 5000);
+        assert_eq!(k.frame(&reader, 5001, 3000).unwrap()[0], 7);
+        w.deactivate();
+        assert!(k.frame(&reader, 5002, 3000).is_none(), "Übertragung beendet");
     }
 
     #[test]
