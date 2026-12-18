@@ -158,6 +158,45 @@ impl zenview_ui::Backend for AppBackend {
         *c = Some((std::time::Instant::now(), v.clone()));
         v
     }
+    fn camera_info(&self) -> serde_json::Value {
+        #[cfg(windows)]
+        {
+            use zenview_cam::vcam::{self, Status};
+            static CACHE: Mutex<Option<(std::time::Instant, serde_json::Value)>> = Mutex::new(None);
+            let mut c = CACHE.lock().unwrap();
+            if let Some((t, v)) = c.as_ref() {
+                if t.elapsed() < std::time::Duration::from_secs(2) {
+                    return v.clone();
+                }
+            }
+            let st = vcam::status();
+            let state = match st {
+                Status::Ready => "ready",
+                Status::NotInstalled => "not_installed",
+                Status::Unsupported => "unsupported",
+            };
+            let v = serde_json::json!({ "state": state, "text": vcam::status_text(st), "name": zenview_cam::CAMERA_NAME });
+            *c = Some((std::time::Instant::now(), v.clone()));
+            v
+        }
+        #[cfg(not(windows))]
+        serde_json::Value::Null
+    }
+    fn camera_setup(&self, install: bool) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            match zenview_cam::vcam::run_elevated(if install { "vcam-install" } else { "vcam-uninstall" }) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err("Die Einrichtung ist fehlgeschlagen (Details in zenview.log im Konfigurationsordner).".into()),
+                Err(e) => Err(format!("{e:#}")),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = install;
+            Err("Die virtuelle Kamera gibt es nur unter Windows.".into())
+        }
+    }
     fn reach(&self) -> Option<Arc<zenview_ui::reach::Reach>> {
         self.reach.clone()
     }
@@ -228,6 +267,23 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     init_logging();
     install_crash_log();
+
+    // Einmalige, optionale Einrichtung der virtuellen Kamera (wird mit Administratorrechten gestartet)
+    #[cfg(windows)]
+    if matches!(args.first().map(String::as_str), Some("vcam-install" | "vcam-uninstall")) {
+        let install = args[0] == "vcam-install";
+        let r = if install { zenview_cam::vcam::install_work() } else { zenview_cam::vcam::uninstall_work() };
+        match r {
+            Ok(()) => {
+                log::info!("virtuelle Kamera: {}", if install { "eingerichtet" } else { "entfernt" });
+                return;
+            }
+            Err(e) => {
+                log::error!("virtuelle Kamera einrichten fehlgeschlagen: {e:#}");
+                std::process::exit(1);
+            }
+        }
+    }
 
     // Stream-Fenster / Kommandozeilen-Client
     #[cfg(windows)]

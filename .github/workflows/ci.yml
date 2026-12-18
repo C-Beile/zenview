@@ -25,11 +25,14 @@ jobs:
         run: cargo test -p zenview-host --lib
       - name: Windows-Tests Client (Anzeigewege auf D3D11)
         run: cargo test -p zenview-client -p zenview-audio -- --nocapture
+      - name: Windows-Tests Kamera (JPEG, Austauschdatei, virtuelle Kamera-Quelle)
+        run: cargo test -p zenview-cam -p zenview-vcam -- --nocapture --test-threads=1
       - name: Prüfung - keine Admin-Anforderung, keine Laufzeit-DLLs
         shell: pwsh
         run: |
           pip install pefile
-          python scripts/check_binaries.py target/release/zenview.exe target/release/zenview-host.exe target/release/zenview-client.exe
+          python scripts/check_binaries.py target/release/zenview.exe target/release/zenview-host.exe target/release/zenview-client.exe target/release/zenview_vcam.dll
+          python -c "import pefile,sys; p=pefile.PE('target/release/zenview_vcam.dll'); n={e.name.decode() for e in p.DIRECTORY_ENTRY_EXPORT.symbols if e.name}; print('Exporte:',sorted(n)); sys.exit(0 if {'DllGetClassObject','DllCanUnloadNow'}<=n else 1)"
       - name: Smoke-Test (Koppeln, Einstellungen, Oberfläche, Freigabe am Host)
         shell: pwsh
         run: ./scripts/smoke.ps1
@@ -38,6 +41,7 @@ jobs:
         run: |
           New-Item -ItemType Directory dist/Zenview | Out-Null
           Copy-Item target/release/zenview.exe, target/release/zenview-host.exe, target/release/zenview-client.exe dist/Zenview/
+          Copy-Item target/release/zenview_vcam.dll dist/Zenview/zenview-vcam.dll
           Copy-Item README.md, THIRD_PARTY.md dist/Zenview/
           Compress-Archive dist/Zenview Zenview-portable.zip
       - uses: actions/upload-artifact@v4

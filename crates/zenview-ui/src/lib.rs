@@ -36,6 +36,15 @@ pub trait Backend: Send + Sync + 'static {
     fn audio_info(&self) -> Value {
         Value::Null
     }
+    /// Zustand der virtuellen Kamera: {"state":"ready"|"not_installed"|"unsupported","text":…,"name":…} oder Null (nicht verfügbar).
+    fn camera_info(&self) -> Value {
+        Value::Null
+    }
+    /// Virtuelle Kamera einrichten (`true`, Administrator-Abfrage) bzw. entfernen (`false`). Blockiert bis zur Antwort.
+    fn camera_setup(&self, install: bool) -> Result<(), String> {
+        let _ = install;
+        Err("Die virtuelle Kamera gibt es nur unter Windows.".into())
+    }
     /// Beendet die ganze Anwendung.
     fn quit(&self);
     /// Erreichbarkeit aus dem Internet (UPnP/CGNAT/Tailscale), falls die Anwendung sie ermittelt.
@@ -343,6 +352,11 @@ impl Ui {
                 std::thread::spawn(move || r.start_once());
                 Ok(json!({}))
             }
+            (true, "/api/camera/setup") => {
+                let install = b.flag.unwrap_or(true);
+                self.backend.camera_setup(install)?;
+                Ok(json!({}))
+            }
             (true, "/api/quit") => {
                 let be = self.backend.clone();
                 std::thread::spawn(move || {
@@ -382,6 +396,7 @@ impl Ui {
             "host": snap,
             "host_monitors": self.backend.host_monitors(),
             "audio": self.backend.audio_info(),
+            "camera": self.backend.camera_info(),
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),
             "host_settings": entries(hs.entries()),

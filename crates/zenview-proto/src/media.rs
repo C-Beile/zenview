@@ -13,6 +13,12 @@ pub const KIND_VIDEO: u8 = 2;
 pub const KIND_AUDIO: u8 = 3;
 /// Client → Host: Mikrofon des Clients.
 pub const KIND_MIC: u8 = 4;
+/// Client → Host: Kamerabild (JPEG, in Shards wie Video).
+pub const KIND_CAM: u8 = 5;
+/// Start der Sequenznummern für Kamerabilder (Client → Host). Die Nonce ist nur die Sequenznummer und der
+/// Schlüssel gilt je Richtung für alle Paketarten – darum braucht jede Art ihren eigenen, nie überlappenden Bereich:
+/// Hello ab 1, Kamera ab 2^61, Mikrofon ab 2^62 (`audio::SEQ_BASE`).
+pub const SEQ_BASE_CAM: u64 = 1 << 61;
 pub const HEADER: usize = 13;
 pub const TAG: usize = 16;
 
@@ -70,5 +76,18 @@ impl MediaCrypto {
             .decrypt(Nonce::from_slice(&Self::nonce(seq)), Payload { msg: &pkt[HEADER..], aad: &pkt[..HEADER] })
             .map_err(|_| Error::Crypto("Paket-Authentifizierung fehlgeschlagen".into()))?;
         Ok((kind, seq, pt))
+    }
+}
+
+#[cfg(test)]
+mod seq_range_tests {
+    use super::*;
+
+    /// Gleiche Nonce zweimal mit demselben Schlüssel wäre fatal – die Bereiche der Client→Host-Pakete dürfen sich nie berühren.
+    #[test]
+    fn client_to_host_sequence_ranges_are_disjoint() {
+        let hello_max = 1u64 << 40; // Hello zählt ab 1 hoch; 2^40 Pakete wären Jahrzehnte
+        assert!(hello_max < SEQ_BASE_CAM);
+        assert!(SEQ_BASE_CAM + (1 << 60) <= crate::audio::SEQ_BASE, "Kamera darf nie in den Mikrofon-Bereich laufen");
     }
 }

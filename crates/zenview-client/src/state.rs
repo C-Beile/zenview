@@ -40,6 +40,13 @@ pub struct Shared {
     /// Pegel 0..1000 (für die Anzeige).
     pub mic_level: AtomicU32,
     pub out_level: AtomicU32,
+    /// Kamera: der Host stellt die „Zenview Kamera“ bereit (nur im Hauptfenster) …
+    pub cam_available: bool,
+    /// … und der Nutzer hat sie eingeschaltet.
+    pub cam_on: AtomicBool,
+    pub cam_error: Mutex<String>,
+    /// Gesendete Kamerabilder pro Sekunde (Anzeige), 0 = keine.
+    pub cam_fps: AtomicU32,
     /// Tastatur/Maus/Gamepad an den Host senden (aus = nur zuschauen).
     pub input_on: AtomicBool,
     pub sock: Mutex<Option<UdpSocket>>,
@@ -65,6 +72,10 @@ impl Shared {
             mic_error: Mutex::new(String::new()),
             mic_level: AtomicU32::new(0),
             out_level: AtomicU32::new(0),
+            cam_available: false,
+            cam_on: AtomicBool::new(false),
+            cam_error: Mutex::new(String::new()),
+            cam_fps: AtomicU32::new(0),
             input_on: AtomicBool::new(true),
             sock: Mutex::new(None),
             note,
@@ -72,6 +83,13 @@ impl Shared {
             via_link,
             primary,
         }
+    }
+
+    /// Kamera-Zustand setzen (nach `new`): `on` wirkt nur, wenn der Host sie bereitstellt.
+    pub fn with_camera(mut self, available: bool, on: bool) -> Shared {
+        self.cam_available = available;
+        self.cam_on = AtomicBool::new(on && available);
+        self
     }
 
     pub fn stopped(&self) -> bool {
@@ -157,5 +175,9 @@ mod tests {
         assert!(s.live());
         let s2 = Shared::new("h".into(), false, true, false, false, String::new(), 100, true);
         assert!(!s2.mic_on.load(Ordering::Relaxed), "ohne Host-Unterstützung bleibt das Mikrofon aus");
+        let c = Shared::new("h".into(), false, true, false, false, String::new(), 100, false).with_camera(false, true);
+        assert!(!c.cam_on.load(Ordering::Relaxed), "ohne Host-Unterstützung bleibt die Kamera aus");
+        let c = Shared::new("h".into(), false, true, false, false, String::new(), 100, false).with_camera(true, true);
+        assert!(c.cam_on.load(Ordering::Relaxed) && c.cam_available);
     }
 }

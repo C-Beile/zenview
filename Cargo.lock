@@ -5661,6 +5661,7 @@ dependencies = [
  "serde_json",
  "windows 0.61.3",
  "zenview-audio",
+ "zenview-cam",
  "zenview-client",
  "zenview-host",
  "zenview-link",
@@ -5673,6 +5674,17 @@ name = "zenview-audio"
 version = "0.1.9"
 dependencies = [
  "anyhow",
+ "log",
+ "windows 0.61.3",
+ "zenview-proto",
+]
+
+[[package]]
+name = "zenview-cam"
+version = "0.1.9"
+dependencies = [
+ "anyhow",
+ "libloading 0.9.1",
  "log",
  "windows 0.61.3",
  "zenview-proto",
@@ -5692,6 +5704,7 @@ dependencies = [
  "windows 0.61.3",
  "winit",
  "zenview-audio",
+ "zenview-cam",
  "zenview-proto",
 ]
 
@@ -5708,6 +5721,7 @@ dependencies = [
  "vigem-client",
  "windows 0.61.3",
  "zenview-audio",
+ "zenview-cam",
  "zenview-proto",
 ]
 
@@ -5759,6 +5773,15 @@ dependencies = [
  "tempfile",
  "tiny_http",
  "zenview-proto",
+]
+
+[[package]]
+name = "zenview-vcam"
+version = "0.1.9"
+dependencies = [
+ "windows 0.61.3",
+ "windows-core 0.61.2",
+ "zenview-cam",
 ]
 
 [[package]]

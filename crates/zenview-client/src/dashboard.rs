@@ -101,14 +101,15 @@ impl Drop for Dashboard {
 // ---------------------------------------------------------------------------
 // Aufbau der Kacheln
 
-const TILE_COUNT: usize = 7;
+const TILE_COUNT: usize = 8;
 const T_VIDEO: usize = 0;
 const T_SOUND: usize = 1;
 const T_MIC: usize = 2;
-const T_INPUT: usize = 3;
-const T_MONS: usize = 4;
-const T_FULL: usize = 5;
-const T_QUIT: usize = 6;
+const T_CAM: usize = 3;
+const T_INPUT: usize = 4;
+const T_MONS: usize = 5;
+const T_FULL: usize = 6;
+const T_QUIT: usize = 7;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -168,6 +169,19 @@ fn tiles(d: &Dash) -> Vec<Tile> {
         v.push(Tile { icon: "🎤", title: "Mikro".into(), sub: if merr.is_empty() { "aus".into() } else { merr }, kind: Kind::Off, level: -1.0, dots: vec![] });
     }
 
+    // Kamera
+    let cerr = sh.cam_error.lock().unwrap().clone();
+    if !sh.primary {
+        v.push(Tile { icon: "📷", title: "Kamera".into(), sub: "im Hauptfenster".into(), kind: Kind::Disabled, level: -1.0, dots: vec![] });
+    } else if !sh.cam_available {
+        v.push(Tile { icon: "📷", title: "Kamera".into(), sub: "Host nicht bereit".into(), kind: Kind::Disabled, level: -1.0, dots: vec![] });
+    } else if sh.cam_on.load(Ordering::Relaxed) {
+        let fps = sh.cam_fps.load(Ordering::Relaxed);
+        v.push(Tile { icon: "📷", title: "Kamera".into(), sub: if fps > 0 { format!("sendet · {fps} fps") } else { "startet …".into() }, kind: Kind::On, level: -1.0, dots: vec![] });
+    } else {
+        v.push(Tile { icon: "📷", title: "Kamera".into(), sub: if cerr.is_empty() { "aus".into() } else { cerr }, kind: Kind::Off, level: -1.0, dots: vec![] });
+    }
+
     // Steuerung
     if sh.input_on.load(Ordering::Relaxed) {
         v.push(Tile { icon: "🖱", title: "Steuern".into(), sub: "Maus & Tasten".into(), kind: Kind::On, level: -1.0, dots: vec![] });
@@ -194,8 +208,10 @@ fn tiles(d: &Dash) -> Vec<Tile> {
 
 /// Spalten/Zeilen für `n` Kacheln bei Breite `w` (reine Rechnung, getestet).
 pub fn grid(w: i32, n: usize, tile_min: i32, gap: i32) -> (usize, usize) {
-    let cols = (((w + gap) / (tile_min + gap)).max(1) as usize).min(n);
-    (cols, n.div_ceil(cols))
+    let max_cols = (((w + gap) / (tile_min + gap)).max(1) as usize).min(n);
+    // Zeilen zuerst, dann gleichmäßig verteilen (8 Kacheln → 4×2 statt 7+1)
+    let rows = n.div_ceil(max_cols);
+    (n.div_ceil(rows), rows)
 }
 
 struct Geo {
@@ -343,8 +359,11 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
             let note = sh.note.clone();
             let (foot, col) = if hover == Some(T_MIC) && !sh.mic_available && !note.is_empty() {
                 (format!("Mikrofon: {note}"), AMBER)
+            } else if hover == Some(T_CAM) && !sh.cam_available && note.contains("Kamera") {
+                let part = note.split("; ").find(|p| p.contains("Kamera")).unwrap_or(&note).to_string();
+                (part, AMBER)
             } else {
-                ("Strg+Alt + M Maus · F Vollbild · D Dashboard · S Ton · K Mikro · 1…9 Monitor · Q Trennen".to_string(), MUTED)
+                ("Strg+Alt + M Maus · F Vollbild · D Dashboard · S Ton · K Mikro · V Kamera · 1…9 Monitor · Q Trennen".to_string(), MUTED)
             };
             let mut r = geo.foot;
             text(hdc, &foot, &mut r, mix(BG, col, a), DT_LEFT | DT_END_ELLIPSIS);
@@ -385,6 +404,11 @@ fn activate(d: &Dash, i: usize) {
             let on = !sh.mic_on.load(Ordering::SeqCst);
             sh.mic_error.lock().unwrap().clear();
             sh.mic_on.store(on, Ordering::SeqCst);
+        }
+        T_CAM if sh.primary && sh.cam_available => {
+            let on = !sh.cam_on.load(Ordering::SeqCst);
+            sh.cam_error.lock().unwrap().clear();
+            sh.cam_on.store(on, Ordering::SeqCst);
         }
         T_INPUT => {
             let on = !sh.input_on.load(Ordering::SeqCst);
@@ -510,11 +534,13 @@ unsafe fn tick(hwnd: HWND, d: &Dash) {
             if sh.live() { 1.0 } else { 0.0 },
             if sh.audio_available && !sh.muted.load(Ordering::Relaxed) { 1.0 } else { 0.0 },
             if sh.mic_on.load(Ordering::Relaxed) { 1.0 } else { 0.0 },
+            if sh.cam_on.load(Ordering::Relaxed) { 1.0 } else { 0.0 },
             if sh.input_on.load(Ordering::Relaxed) { 1.0 } else { 0.0 },
             0.0,
             0.0,
             0.0,
         ];
+        debug_assert_eq!(goal.len(), TILE_COUNT);
         for i in 0..TILE_COUNT {
             g.tint[i] += (goal[i] - g.tint[i]) * 0.2;
         }
@@ -598,6 +624,9 @@ mod tests {
         let (c, r) = grid(400, 7, 92, 8);
         assert!(c < 7 && c * r >= 7, "{c}x{r}");
         assert_eq!(grid(50, 7, 92, 8), (1, 7));
+        // 8 Kacheln: nie 7+1 – gleichmäßig 4×2
+        assert_eq!(grid(772, 8, 92, 8), (4, 2));
+        assert_eq!(grid(1400, 8, 92, 8), (8, 1));
     }
 
     #[test]

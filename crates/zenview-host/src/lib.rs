@@ -2,6 +2,7 @@
 #![cfg(windows)]
 
 pub mod banner;
+pub mod camhub;
 pub mod gfx;
 pub mod input;
 pub mod nvenc;

@@ -5,6 +5,7 @@
 
 pub mod access;
 pub mod audio;
+pub mod camera;
 pub mod clientnet;
 pub mod control;
 pub mod cursor;
@@ -23,7 +24,7 @@ pub mod video;
 pub use error::{Error, Result};
 
 /// Protokollversion. Wird im Verbindungs-Preamble geprüft.
-pub const PROTOCOL_VERSION: u8 = 2;
+pub const PROTOCOL_VERSION: u8 = 3;
 /// Standard-Port (TCP für Steuerung, UDP für Medien).
 pub const DEFAULT_PORT: u16 = 47990;
 

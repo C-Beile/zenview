@@ -14,6 +14,8 @@ mod gamepad;
 #[cfg(windows)]
 mod net;
 #[cfg(windows)]
+mod camera;
+#[cfg(windows)]
 mod render;
 
 #[cfg(windows)]
@@ -58,7 +60,7 @@ mod app {
     use crate::dashboard::{DashInfo, Dashboard};
     use crate::popout::Popout;
     use crate::state::{plan_rect, Shared};
-    use zenview_proto::audio::{JitterBuffer, FEATURE_AUDIO, FEATURE_MIC};
+    use zenview_proto::audio::{JitterBuffer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_MIC};
     use zenview_proto::control::{ClientHello, ClientMsg, InputEvent};
     use zenview_proto::media::MediaCrypto;
     use zenview_proto::session::{MediaKeys, Role};
@@ -93,6 +95,7 @@ mod app {
           Strg+Alt+D  Dashboard fest ein-/ausklappen (auch: Maus an den oberen Fensterrand)\n\
           Strg+Alt+S  Ton stumm/laut\n\
           Strg+Alt+K  Mein Mikrofon an/aus\n\
+          Strg+Alt+V  Meine Kamera an/aus (erscheint am Host als \"Zenview Kamera\")\n\
           Strg+Alt+1…9  Host-Monitor n zusätzlich in einem neuen Fenster öffnen\n\
           Strg+Alt+Q  dieses Fenster trennen";
 
@@ -227,6 +230,7 @@ mod app {
                 features |= FEATURE_AUDIO;
             }
             features |= FEATURE_MIC;
+            features |= FEATURE_CAM;
         }
         let hello = ClientHello { name: store.name().to_string(), monitor: cfg.monitor, max_fps: cfg.fps, bitrate_kbps: cfg.bitrate_mbps * 1000, target_height: cfg.resolution_height, features };
         let conn = match net::connect(addr, &host_pub, &keys, hello) {
@@ -294,7 +298,8 @@ mod app {
             let primary = !opts.secondary;
             let audio_available = primary && cfg.audio && feats & FEATURE_AUDIO != 0;
             let mic_available = primary && feats & FEATURE_MIC != 0;
-            let shared = Arc::new(Shared::new(host_name.clone(), via_link, primary, audio_available, mic_available, conn.welcome.note.clone(), cfg.volume, cfg.mic));
+            let cam_available = primary && feats & FEATURE_CAM != 0;
+            let shared = Arc::new(Shared::new(host_name.clone(), via_link, primary, audio_available, mic_available, conn.welcome.note.clone(), cfg.volume, cfg.mic).with_camera(cam_available, cfg.camera));
             let jitter = audio_available.then(|| Arc::new(Mutex::new(JitterBuffer::new(if via_link { 45 } else { 25 }, 160))));
             let monitors = conn.welcome.monitors.iter().map(|m| (m.index, m.name.clone())).collect();
             App {
@@ -497,6 +502,12 @@ mod app {
                     let mic_crypto = MediaCrypto::new(&keys, Role::Client);
                     std::thread::spawn(move || net::mic_thread(shared, mic_crypto, dev));
                 }
+                // Kamera-Thread ebenso: ruht, solange die Kamera aus ist.
+                if self.shared.cam_available {
+                    let (shared, dev) = (shared.clone(), self.cfg.camera_device.clone());
+                    let cam_crypto = MediaCrypto::new(&keys, Role::Client);
+                    std::thread::spawn(move || camera::cam_thread(shared, cam_crypto, dev));
+                }
                 if let Some(j) = &self.jitter {
                     let (shared, j, dev) = (shared.clone(), j.clone(), self.cfg.audio_device.clone());
                     std::thread::spawn(move || net::audio_thread(shared, j, dev));
@@ -646,6 +657,13 @@ mod app {
                                 if sh.mic_available {
                                     sh.mic_error.lock().unwrap().clear();
                                     sh.mic_on.store(!sh.mic_on.load(Ordering::SeqCst), Ordering::SeqCst);
+                                }
+                                true
+                            }
+                            KeyCode::KeyV => {
+                                if sh.cam_available {
+                                    sh.cam_error.lock().unwrap().clear();
+                                    sh.cam_on.store(!sh.cam_on.load(Ordering::SeqCst), Ordering::SeqCst);
                                 }
                                 true
                             }

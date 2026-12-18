@@ -183,6 +183,11 @@ kbd{background:rgba(255,255,255,.1);border-bottom:2px solid rgba(255,255,255,.2)
     <p class="sub">Der Ton dieses PCs geht zum Gast. Das Mikrofon des Gastes spielt Zenview in ein virtuelles Audiokabel – das wählst du in Discord/Teams als Mikrofon.</p>
     <div id="audio-box"></div>
   </div>
+  <div class="card" id="cam-card">
+    <h2>📷 Kamera der Gäste</h2>
+    <p class="sub">Schaltet ein Gast seine Webcam ein, erscheint sie hier als normale Kamera <b>„Zenview Kamera“</b> – in Discord, Teams, OBS &amp; Co. wählbar, solange die Verbindung besteht. <b>Experimentell:</b> braucht Windows 11 und eine einmalige Einrichtung (Administrator-Abfrage, danach nie wieder).</p>
+    <div id="cam-box"></div>
+  </div>
   <div class="card">
     <h2>💌 Freund einladen</h2>
     <p class="sub">Jede Einladung gilt für genau eine Person und genau eine PIN. Die Person koppelt ihr Gerät damit einmalig – danach kommt nur dieses Gerät rein.</p>
@@ -388,6 +393,17 @@ function renderHostExtras(){
       (cable?`<div class="note ok">🎤 Mikrofon bereit: Ausgabe auf <b>${esc(cable)}</b>. Wähle in Discord/Teams als Mikrofon das <b>zugehörige Eingabegerät</b> (bei VB-CABLE: „CABLE Output“).</div>`
         :`<div class="note warn">🎤 Noch kein virtuelles Audiokabel gefunden – ohne das kann der Gast sein Mikrofon nicht zu deinen Programmen schicken. Installiere z. B. das kostenlose <b>VB-CABLE</b> (vb-audio.com/Cable, braucht einmalig Adminrechte) und starte Zenview neu. Alternativ trägst du unter Optionen → „Mikrofon-Ausgabe“ den Namen deines Kabels ein.</div>`);
   }
+  const C=s.camera;
+  $("#cam-card").style.display=(s.host_available&&C)?"block":"none";
+  if(C){
+    const st=C.state;
+    $("#cam-box").innerHTML=st==="ready"?`<div class="note ok">📷 Bereit. ${esc(C.text||"")}</div><div class="row" style="margin-top:8px"><button class="btn sec small" id="cam-remove">Einrichtung entfernen</button></div>`
+      :st==="not_installed"?`<div class="note warn">${esc(C.text||"")}</div><div class="row" style="margin-top:8px"><button class="btn pink" id="cam-install">Kamera einrichten</button><span class="small muted">Windows fragt einmal nach Administratorrechten. Zenview selbst läuft weiterhin ohne.</span></div>`
+      :`<div class="note warn">${esc(C.text||"Nicht verfügbar.")}</div>`;
+    const ci=$("#cam-install"),cr=$("#cam-remove");
+    if(ci)ci.onclick=async()=>{ci.disabled=true;ci.textContent="Warte auf Windows …";const r=await act("camera/setup",{flag:true});if(r)toast("Kamera eingerichtet ✔")};
+    if(cr)cr.onclick=async()=>{if(!confirm("Die Einrichtung der virtuellen Kamera entfernen? (Administrator-Abfrage)"))return;const r=await act("camera/setup",{flag:false});if(r)toast("Einrichtung entfernt")};
+  }
   const L=s.link,r=s.reach;
   const net=(L&&L.online)||(r&&(r.upnp==="ok"||r.tailscale_ip));
   const hasDev=h.friends.some(f=>f.devices.length>0);
@@ -457,10 +473,10 @@ function renderFriends(){
   });
 }
 
-const LABELS={monitor:"Standard-Monitor (0 = erster)",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",link_enabled:"Zenview-Netz",relay_url:"Eigener Relay-Server",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen",audio:"Ton vom Host hören",volume:"Lautstärke",mic:"Mein Mikrofon senden",mic_device:"Mikrofon-Gerät",audio_device:"Ausgabegerät",allow_audio:"Ton an Gäste senden",allow_mic:"Mikrofon der Gäste annehmen",mic_output:"Mikrofon-Ausgabe (virtuelles Kabel)"};
+const LABELS={monitor:"Standard-Monitor (0 = erster)",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",link_enabled:"Zenview-Netz",relay_url:"Eigener Relay-Server",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen",audio:"Ton vom Host hören",volume:"Lautstärke",mic:"Mein Mikrofon senden",mic_device:"Mikrofon-Gerät",audio_device:"Ausgabegerät",allow_audio:"Ton an Gäste senden",allow_mic:"Mikrofon der Gäste annehmen",mic_output:"Mikrofon-Ausgabe (virtuelles Kabel)",camera:"Meine Kamera senden",camera_device:"Kamera-Gerät",allow_camera:"Kamera der Gäste annehmen"};
 const GROUPS={
-  cs:[["🎞️ Bild",["monitor","fps","bitrate_mbps","resolution_height","vsync"]],["🖱️ Fenster & Maus",["fullscreen","capture_mouse_on_connect","show_stats"]],["🔊 Ton & Mikrofon",["audio","volume","audio_device","mic","mic_device"]]],
-  hs:[["🔌 Verbindung",["hosting_enabled","port","upnp","link_enabled","relay_url"]],["📶 Qualität",["max_bitrate_mbps","max_fps","fec_percent"]],["🛡️ Rechte",["allow_input","allow_gamepad","confirm_new_devices"]],["🔊 Ton & Mikrofon",["allow_audio","allow_mic","mic_output"]]]};
+  cs:[["🎞️ Bild",["monitor","fps","bitrate_mbps","resolution_height","vsync"]],["🖱️ Fenster & Maus",["fullscreen","capture_mouse_on_connect","show_stats"]],["🔊 Ton & Mikrofon",["audio","volume","audio_device","mic","mic_device"]],["📷 Kamera",["camera","camera_device"]]],
+  hs:[["🔌 Verbindung",["hosting_enabled","port","upnp","link_enabled","relay_url"]],["📶 Qualität",["max_bitrate_mbps","max_fps","fec_percent"]],["🛡️ Rechte",["allow_input","allow_gamepad","confirm_new_devices"]],["🔊 Ton & Mikrofon",["allow_audio","allow_mic","mic_output"]],["📷 Kamera",["allow_camera"]]]};
 function renderSettings(sel,list,path,host){
   const box=$(sel);
   if(box.contains(document.activeElement)&&document.activeElement.tagName==="INPUT"&&document.activeElement.type!=="checkbox")return;

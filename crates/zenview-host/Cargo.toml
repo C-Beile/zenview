@@ -14,6 +14,7 @@ log = "0.4.35"
 socket2 = { version = "0.6.7", features = ["all"] }
 
 [target."cfg(windows)".dependencies]
+zenview-cam = { version = "0.1.0", path = "../zenview-cam" }
 libloading = "0.9.1"
 vigem-client = "0.1.4"
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security"] }

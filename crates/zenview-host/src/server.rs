@@ -1,13 +1,14 @@
 //! Host-Server: nimmt Verbindungen an (Koppeln/Sitzung), streamt einen Monitor.
 
 use crate::banner::Banner;
+use crate::camhub::{self, CamHub, CamLease};
 use crate::gfx::{self, Acquired, Capture, CursorUpdate, ToNv12};
 use crate::input::Injector;
 use crate::nvenc::Encoder;
 use anyhow::{anyhow, Context, Result};
 use zenview_proto::control::*;
-use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_MIC};
-use zenview_proto::media::{MediaCrypto, KIND_AUDIO, KIND_HELLO, KIND_MIC, KIND_VIDEO};
+use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_MIC};
+use zenview_proto::media::{MediaCrypto, KIND_AUDIO, KIND_CAM, KIND_HELLO, KIND_MIC, KIND_VIDEO};
 use zenview_proto::session::*;
 use zenview_proto::access::AccessController;
 use zenview_proto::hostnet::{self, Accepted, Admitted};
@@ -47,6 +48,15 @@ struct UdpSession {
     last_seq: AtomicU64,
     /// Ziel für das Mikrofon des Clients (nur gesetzt, wenn der Host es annimmt).
     mic: Mutex<Option<Arc<Mutex<JitterBuffer>>>>,
+    /// Kamerabilder des Clients (nur gesetzt, wenn die Kamera ausgehandelt wurde).
+    cam: Mutex<Option<CamRx>>,
+}
+
+/// Zusammensetzen der Kamera-JPEGs aus den Shards + Zugang zur virtuellen Kamera.
+struct CamRx {
+    re: video::Reassembler,
+    lease: CamLease,
+    last_expire: Instant,
 }
 
 /// Räumt beim Verlassen von `run_session` immer auf (auch bei Fehlern): UDP-Zuordnung und Host-Leiste.
@@ -70,6 +80,8 @@ pub struct Server {
     udp_sessions: Mutex<Vec<Arc<UdpSession>>>,
     /// Geteilte Host-Leiste: eine für alle Fenster, solange mindestens eines offen ist.
     banner: Mutex<(usize, Option<Arc<Banner>>)>,
+    /// Die virtuelle Kamera („Zenview Kamera“), geteilt von allen Sitzungen.
+    cam: Arc<CamHub>,
 }
 
 impl Server {
@@ -83,7 +95,7 @@ impl Server {
             UdpSocket::from(s)
         };
         access.set_hosting_enabled(cfg.settings.hosting_enabled);
-        Ok(Arc::new(Server { access, cfg, udp, udp_sessions: Mutex::new(Vec::new()), banner: Mutex::new((0, None)) }))
+        Ok(Arc::new(Server { access, cfg, udp, udp_sessions: Mutex::new(Vec::new()), banner: Mutex::new((0, None)), cam: Arc::new(CamHub::default()) }))
     }
 
     /// Ein Empfangs-Thread für alle Sitzungen: liest Pakete vom gemeinsamen UDP-Socket und ordnet sie über die
@@ -118,6 +130,19 @@ impl Server {
                         let sink = sess.mic.lock().unwrap().clone();
                         if let (Some(sink), Some(samples)) = (sink, audio::bytes_to_samples(&pt)) {
                             sink.lock().unwrap().push(seq.saturating_sub(audio::SEQ_BASE), &samples);
+                        }
+                    }
+                    Ok((KIND_CAM, _seq, pt)) => {
+                        let mut g = sess.cam.lock().unwrap();
+                        if let Some(c) = g.as_mut() {
+                            let now = Instant::now();
+                            if let Ok(Some(frame)) = c.re.push(&pt, now) {
+                                c.lease.push(frame.data);
+                            }
+                            if c.last_expire.elapsed() > Duration::from_millis(500) {
+                                c.last_expire = now;
+                                c.re.expire(now, Duration::from_millis(400));
+                            }
                         }
                     }
                     _ => {}
@@ -260,6 +285,20 @@ impl Server {
                 }
             }
         }
+        let mut want_cam = false;
+        if hello.features & FEATURE_CAM != 0 {
+            if !st.allow_camera {
+                notes.push("Kamera ist am Host ausgeschaltet".into());
+            } else {
+                match camhub::availability() {
+                    Ok(()) => {
+                        feats |= FEATURE_CAM;
+                        want_cam = true;
+                    }
+                    Err(why) => notes.push(why),
+                }
+            }
+        }
         let welcome = Welcome {
             host_name: self.access.host_name(),
             monitors: monitors
@@ -286,9 +325,15 @@ impl Server {
             }
         }
         let _stop_guard = StopOnDrop(stop.clone());
-        let usess = Arc::new(UdpSession { crypto: crypto.clone(), addr: Mutex::new(None), want_idr: AtomicBool::new(true), last_seq: AtomicU64::new(0), mic: Mutex::new(None) });
+        let usess = Arc::new(UdpSession { crypto: crypto.clone(), addr: Mutex::new(None), want_idr: AtomicBool::new(true), last_seq: AtomicU64::new(0), mic: Mutex::new(None), cam: Mutex::new(None) });
         self.udp_sessions.lock().unwrap().push(usess.clone());
         let _cleanup = SessionCleanup { srv: self.clone(), usess: usess.clone() };
+
+        // Kamera: die virtuelle „Zenview Kamera“ existiert, solange diese Sitzung läuft (Bilder kommen erst, wenn der Client sie einschaltet)
+        if want_cam {
+            self.access.event(format!("Kamera von {peer_name} steht als „Zenview Kamera“ bereit"));
+            *usess.cam.lock().unwrap() = Some(CamRx { re: video::Reassembler::new(), lease: self.cam.acquire(), last_expire: Instant::now() });
+        }
 
         // Ton-Threads
         let mut audio_threads: Vec<std::thread::JoinHandle<()>> = Vec::new();

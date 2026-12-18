@@ -79,11 +79,15 @@ pub struct ClientSettings {
     pub mic_device: String,
     /// Ausgabegerät für den Host-Ton (Teil des Namens); leer = Standard-Lautsprecher.
     pub audio_device: String,
+    /// Meine Webcam an den Host senden (erscheint dort als Kamera). Standardmäßig aus.
+    pub camera: bool,
+    /// Kamera (Teil des Namens); leer = erste Kamera.
+    pub camera_device: String,
 }
 
 impl Default for ClientSettings {
     fn default() -> Self {
-        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, show_stats: true, audio: true, volume: 100, mic: false, mic_device: String::new(), audio_device: String::new() }
+        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, show_stats: true, audio: true, volume: 100, mic: false, mic_device: String::new(), audio_device: String::new(), camera: false, camera_device: String::new() }
     }
 }
 
@@ -124,6 +128,8 @@ impl ClientSettings {
             "mic" => self.mic = parse_bool(v)?,
             "mic_device" => self.mic_device = device_name(v),
             "audio_device" => self.audio_device = device_name(v),
+            "camera" => self.camera = parse_bool(v)?,
+            "camera_device" => self.camera_device = device_name(v),
             _ => return Err(Error::Config(format!("unbekannte Einstellung '{key}'"))),
         }
         Ok(())
@@ -145,6 +151,8 @@ impl ClientSettings {
             Entry { key: "volume", value: self.volume.to_string(), help: "Lautstärke des Host-Tons (0..100)" },
             Entry { key: "mic", value: b(self.mic), help: "Mein Mikrofon an den Host senden (aus = nichts verlässt meinen PC). Auch im Stream jederzeit mit Strg+Alt+K umschaltbar" },
             Entry { key: "mic_device", value: d(&self.mic_device), help: "Welches Mikrofon (Teil des Namens, z. B. 'Headset'); leer = Standardmikrofon" },
+            Entry { key: "camera", value: b(self.camera), help: "Meine Webcam an den Host senden (dort als Kamera sichtbar). Aus = nichts verlässt meinen PC. Im Stream mit Strg+Alt+V umschaltbar" },
+            Entry { key: "camera_device", value: d(&self.camera_device), help: "Welche Kamera (Teil des Namens); leer = die erste gefundene" },
             Entry { key: "audio_device", value: d(&self.audio_device), help: "Auf welchem Ausgabegerät der Host-Ton läuft (Teil des Namens); leer = Standard" },
         ]
     }
@@ -182,11 +190,13 @@ pub struct HostSettings {
     /// Ausgabegerät (Teil des Namens), das als „Mikrofon“ dient, z. B. der Eingang eines virtuellen Audiokabels
     /// („CABLE Input“). Leer = automatisch nach bekannten virtuellen Kabeln suchen.
     pub mic_output: String,
+    /// Kamera des Clients annehmen und als virtuelle Kamera bereitstellen (Windows 11, einmalige Installation).
+    pub allow_camera: bool,
 }
 
 impl Default for HostSettings {
     fn default() -> Self {
-        HostSettings { allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
+        HostSettings { allow_camera: true, allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
     }
 }
 
@@ -224,6 +234,7 @@ impl HostSettings {
             "link_enabled" => self.link_enabled = parse_bool(v)?,
             "allow_audio" => self.allow_audio = parse_bool(v)?,
             "allow_mic" => self.allow_mic = parse_bool(v)?,
+            "allow_camera" => self.allow_camera = parse_bool(v)?,
             "mic_output" => self.mic_output = device_name(v),
             "relay_url" => {
                 let v = v.trim();
@@ -249,6 +260,7 @@ impl HostSettings {
             Entry { key: "allow_input", value: b(self.allow_input), help: "Tastatur/Maus vom Client zulassen (aus = nur zuschauen)" },
             Entry { key: "allow_gamepad", value: b(self.allow_gamepad), help: "Gamepad vom Client zulassen" },
             Entry { key: "allow_audio", value: b(self.allow_audio), help: "Ton dieses PCs an den Client senden" },
+            Entry { key: "allow_camera", value: b(self.allow_camera), help: "Kamera des Clients annehmen (erscheint als virtuelle Kamera „Zenview Kamera“; nur während einer Verbindung)" },
             Entry { key: "allow_mic", value: b(self.allow_mic), help: "Mikrofon des Clients annehmen (nur wenn der Client es einschaltet)" },
             Entry { key: "mic_output", value: if self.mic_output.is_empty() { "(Standard)".into() } else { self.mic_output.clone() }, help: "Ausgabegerät, das als Mikrofon dient (virtuelles Audiokabel, z. B. 'CABLE Input'); leer = automatisch suchen" },
             Entry { key: "link_enabled", value: b(self.link_enabled), help: "Zenview-Netz: Verbindungen über das Internet auch hinter CGNAT/Router ohne Portfreigabe (nutzt Relay-Server, die nur verschlüsselte Pakete sehen); wirkt nach Neustart" },

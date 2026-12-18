@@ -20,6 +20,7 @@ pub const SEQ_BASE: u64 = 1 << 62;
 /// Funktionsbits im `ClientHello.features`.
 pub const FEATURE_AUDIO: u32 = 1;
 pub const FEATURE_MIC: u32 = 2;
+pub const FEATURE_CAM: u32 = 4;
 
 /// Teilt einen laufenden Strom von Samples in feste Pakete.
 #[derive(Default)]

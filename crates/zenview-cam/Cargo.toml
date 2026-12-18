@@ -1,0 +1,15 @@
+[package]
+name = "zenview-cam"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+description = "Zenview: Webcam-Aufnahme (Client), JPEG-Wandlung und virtuelle Kamera (Host, Windows 11)"
+
+[dependencies]
+anyhow = "1.0.105"
+log = "0.4.35"
+zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
+
+[target."cfg(windows)".dependencies]
+libloading = "0.9.1"
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_Variant", "Win32_Media_MediaFoundation", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_IO", "Win32_System_Threading"] }
