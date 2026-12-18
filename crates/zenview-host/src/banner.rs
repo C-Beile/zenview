@@ -28,16 +28,16 @@ static _ONCE: OnceLock<()> = OnceLock::new();
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-type Rgb = (u8, u8, u8);
-const BG: Rgb = (24, 28, 48);
-const BORDER: Rgb = (94, 234, 190);
-const TEXT: Rgb = (236, 240, 255);
-const GREEN: Rgb = (74, 222, 128);
-const RED: Rgb = (244, 90, 110);
-const RED_HOVER: Rgb = (255, 120, 138);
-const AMBER: Rgb = (251, 191, 36);
-const BTN: Rgb = (52, 60, 96);
-const BTN_HOVER: Rgb = (74, 84, 130);
+use zenview_proto::theme::{self, Rgb};
+const BG: Rgb = theme::SURFACE;
+const BORDER: Rgb = theme::ACCENT;
+const TEXT: Rgb = theme::TEXT;
+const GREEN: Rgb = theme::OK;
+const RED: Rgb = (150, 62, 82);
+const RED_HOVER: Rgb = theme::BAD;
+const AMBER: Rgb = theme::WARN;
+const BTN: Rgb = theme::CARD;
+const BTN_HOVER: Rgb = theme::CARD_HOT;
 
 pub struct Banner {
     thread: Option<JoinHandle<()>>,

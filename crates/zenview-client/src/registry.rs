@@ -5,13 +5,17 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
 use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 
-fn name(host: &str, monitor: u8) -> Vec<u16> {
+pub(crate) fn name_for(prefix: &str, host: &str, monitor: u8) -> Vec<u16> {
     // FNV-1a über den Host-Namen: kurz und frei von Sonderzeichen.
     let mut h: u64 = 0xcbf29ce484222325;
     for b in host.to_lowercase().bytes() {
         h = (h ^ b as u64).wrapping_mul(0x100000001b3);
     }
-    format!("Local\\zenview-win-{h:016x}-{monitor}\0").encode_utf16().collect()
+    format!("Local\\zenview-{prefix}-{h:016x}-{monitor}\0").encode_utf16().collect()
+}
+
+fn name(host: &str, monitor: u8) -> Vec<u16> {
+    name_for("win", host, monitor)
 }
 
 /// Hält die Belegung eines Monitors, solange das Objekt lebt.

@@ -19,6 +19,23 @@ pub mod reach;
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 
+/// Statische Dateien der Oberfläche (Pfad, Inhalt, Typ). Bewusst eingebettet: eine Datei, keine Installation.
+const ASSETS: &[(&str, &str, &str)] = &[
+    ("/css/theme.css", include_str!("../web/css/theme.css"), "text/css; charset=utf-8"),
+    ("/css/app.css", include_str!("../web/css/app.css"), "text/css; charset=utf-8"),
+    ("/js/core.js", include_str!("../web/js/core.js"), "application/javascript; charset=utf-8"),
+    ("/js/connect.js", include_str!("../web/js/connect.js"), "application/javascript; charset=utf-8"),
+    ("/js/host.js", include_str!("../web/js/host.js"), "application/javascript; charset=utf-8"),
+    ("/js/setup.js", include_str!("../web/js/setup.js"), "application/javascript; charset=utf-8"),
+    ("/js/friends.js", include_str!("../web/js/friends.js"), "application/javascript; charset=utf-8"),
+    ("/js/settings.js", include_str!("../web/js/settings.js"), "application/javascript; charset=utf-8"),
+    ("/js/main.js", include_str!("../web/js/main.js"), "application/javascript; charset=utf-8"),
+];
+
+fn asset(url: &str) -> Option<(&'static str, &'static str)> {
+    ASSETS.iter().find(|(p, _, _)| *p == url).map(|(_, body, ty)| (*body, *ty))
+}
+
 /// Was die Oberfläche von der umgebenden Anwendung braucht.
 pub trait Backend: Send + Sync + 'static {
     /// Kann dieser Rechner hosten (Windows mit Capture/Encoder)?
@@ -44,6 +61,23 @@ pub trait Backend: Send + Sync + 'static {
     fn camera_setup(&self, install: bool) -> Result<(), String> {
         let _ = install;
         Err("Die virtuelle Kamera gibt es nur unter Windows.".into())
+    }
+    /// Zustand der virtuellen Monitore (Treiber): {"state","text","bundled","count","max","presets":[{width,height,hz}],"guests"} oder Null.
+    fn vdisplay_info(&self) -> Value {
+        Value::Null
+    }
+    /// Legt einen virtuellen Monitor an (der Host-Besitzer hat in der Oberfläche geklickt – keine weitere Nachfrage).
+    fn vdisplay_add(&self, width: u32, height: u32, hz: u32) -> Result<(), String> {
+        let _ = (width, height, hz);
+        Err("Virtuelle Monitore gibt es nur unter Windows.".into())
+    }
+    fn vdisplay_remove(&self) -> Result<(), String> {
+        Err("Virtuelle Monitore gibt es nur unter Windows.".into())
+    }
+    /// Einmalige Einrichtung (Administrator-Abfrage) bzw. Entfernen der Zusatzkomponenten `"camera"` / `"vdisplay"`.
+    fn admin_setup(&self, components: &[String], install: bool) -> Result<(), String> {
+        let _ = (components, install);
+        Err("Die Einrichtung gibt es nur unter Windows.".into())
     }
     /// Beendet die ganze Anwendung.
     fn quit(&self);
@@ -165,6 +199,10 @@ struct Body {
     ttl_s: Option<u64>,
     monitor: Option<u8>,
     all: bool,
+    components: Option<Vec<String>>,
+    width: Option<u32>,
+    height: Option<u32>,
+    hz: Option<u32>,
 }
 
 impl Ui {
@@ -180,6 +218,9 @@ impl Ui {
             err(403, "falscher Host")
         } else if method == tiny_http::Method::Get && (url == "/" || url == "/index.html") {
             (200, INDEX_HTML.to_string(), "text/html; charset=utf-8")
+        } else if method == tiny_http::Method::Get && asset(&url).is_some() {
+            let (body, ty) = asset(&url).unwrap();
+            (200, body.to_string(), ty)
         } else if !url.starts_with("/api/") {
             err(404, "nicht gefunden")
         } else if token_hdr.as_deref() != Some(self.token.as_str()) {
@@ -357,6 +398,23 @@ impl Ui {
                 self.backend.camera_setup(install)?;
                 Ok(json!({}))
             }
+            (true, "/api/setup") => {
+                let comps = b.components.clone().unwrap_or_default();
+                if comps.is_empty() || comps.iter().any(|c| c != "camera" && c != "vdisplay") {
+                    return Err("unbekannte Komponente".into());
+                }
+                self.backend.admin_setup(&comps, b.flag.unwrap_or(true))?;
+                Ok(json!({}))
+            }
+            (true, "/api/vdisplay/add") => {
+                let (w, h, hz) = (b.width.unwrap_or(1920), b.height.unwrap_or(1080), b.hz.unwrap_or(60));
+                self.backend.vdisplay_add(w, h, hz)?;
+                Ok(json!({}))
+            }
+            (true, "/api/vdisplay/remove") => {
+                self.backend.vdisplay_remove()?;
+                Ok(json!({}))
+            }
             (true, "/api/quit") => {
                 let be = self.backend.clone();
                 std::thread::spawn(move || {
@@ -397,11 +455,49 @@ impl Ui {
             "host_monitors": self.backend.host_monitors(),
             "audio": self.backend.audio_info(),
             "camera": self.backend.camera_info(),
+            "vdisplay": self.backend.vdisplay_info(),
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),
             "host_settings": entries(hs.entries()),
             "config_dir": zenview_proto::store::config_dir().display().to_string(),
             "mode_ask": self.access.mode() == ApprovalMode::Ask,
         })
+    }
+}
+
+#[cfg(test)]
+mod web_tests {
+    use super::*;
+    use zenview_proto::theme::*;
+
+    #[test]
+    fn css_palette_matches_the_shared_theme() {
+        let css = asset("/css/theme.css").unwrap().0;
+        for (name, c) in [("--bg", BG), ("--surface", SURFACE), ("--card", CARD), ("--card-hot", CARD_HOT), ("--line", BORDER), ("--txt", TEXT), ("--mute", MUTED), ("--accent", ACCENT), ("--accent-dim", ACCENT_DIM), ("--ok", OK), ("--warn", WARN), ("--bad", BAD)] {
+            let want = format!("{name}:{}", hex(c));
+            assert!(css.contains(&want), "theme.css: {want} fehlt");
+        }
+    }
+
+    #[test]
+    fn index_references_only_embedded_assets() {
+        for part in INDEX_HTML.split(['"', '\'']) {
+            if part.starts_with("/css/") || part.starts_with("/js/") {
+                assert!(asset(part).is_some(), "{part} ist nicht eingebettet");
+            }
+        }
+        // und umgekehrt: jede eingebettete Datei wird auch eingebunden
+        for (p, _, _) in ASSETS {
+            assert!(INDEX_HTML.contains(p), "{p} wird nirgends eingebunden");
+        }
+    }
+
+    #[test]
+    fn no_garish_colors_left_in_the_web_ui() {
+        // Die alten, knalligen Farben dürfen nicht zurückkehren.
+        let all: String = ASSETS.iter().map(|(_, b, _)| *b).chain([INDEX_HTML]).collect();
+        for old in ["#34e3b5", "#ff6fb1", "#ffd24a", "#8f6bff", "#52c7f5", "#ff9f55"] {
+            assert!(!all.contains(old), "alte Farbe {old} gefunden");
+        }
     }
 }

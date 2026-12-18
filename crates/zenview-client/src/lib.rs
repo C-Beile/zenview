@@ -4,6 +4,7 @@
 pub mod convert;
 pub mod state;
 pub mod dash_layout;
+pub mod handoff;
 #[cfg(windows)]
 mod decode;
 #[cfg(windows)]
@@ -23,6 +24,8 @@ mod render;
 mod dashboard;
 #[cfg(windows)]
 mod registry;
+#[cfg(windows)]
+mod peer;
 
 /// Aktionen aus dem Dashboard an das Hauptfenster.
 #[cfg(windows)]
@@ -34,6 +37,12 @@ pub enum DashAction {
     /// Panel wurde geöffnet (Maus freigeben)
     Opened,
     InputChanged,
+    /// Host-Monitor n in einem zusätzlichen Fenster öffnen
+    OpenMonitor(u8),
+    /// Bild-Einstellungen übernehmen: dieses Fenster verbindet mit neuen Werten neu
+    Relaunch { fps: u8, bitrate: u32, height: u32 },
+    AddVirtual,
+    RemoveVirtual,
 }
 
 #[cfg(windows)]
@@ -45,6 +54,12 @@ pub enum UserEvent {
     /// Erstes Bild wurde dargestellt: Fenster zeigen, Start-Animation ausblenden.
     FirstFrame,
     Dash(DashAction),
+    /// Neue Mausposition des Hosts (für den Wechsel zwischen Fenstern)
+    HostCursor,
+    /// Ein anderes Fenster übergibt uns die Maus
+    TakeOver,
+    /// Monitorliste des Hosts hat sich geändert (virtuelle Monitore)
+    MonitorsChanged,
 }
 
 /// Einstieg der Kommandozeile (auch von zenview.exe für das Stream-Fenster genutzt).
@@ -61,6 +76,7 @@ mod app {
     use crate::dashboard::{DashInfo, Dashboard};
     use crate::popout::Popout;
     use crate::state::{plan_rect, Shared};
+    use crate::{handoff, peer};
     use zenview_proto::audio::{JitterBuffer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_MIC};
     use zenview_proto::control::{ClientHello, ClientMsg, InputEvent};
     use zenview_proto::media::MediaCrypto;
@@ -160,7 +176,11 @@ mod app {
                         st.set(key, "an")?;
                     }
                 }
-                let opts = Opts { secondary: args.iter().any(|a| a == "--secondary"), slot: value("--slot").and_then(|v| v.parse().ok()).unwrap_or(0), anim: !args.iter().any(|a| a == "--no-anim") };
+                let rect = value("--rect").and_then(|v| {
+                    let p: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                    (p.len() == 4).then(|| (p[0], p[1], p[2], p[3]))
+                });
+                let opts = Opts { secondary: args.iter().any(|a| a == "--secondary"), slot: value("--slot").and_then(|v| v.parse().ok()).unwrap_or(0), anim: !args.iter().any(|a| a == "--no-anim"), replace: args.iter().any(|a| a == "--replace"), rect };
                 connect_and_run(store, &target, st, opts)
             }
             _ => {
@@ -178,6 +198,10 @@ mod app {
         slot: usize,
         /// Start-Animation
         anim: bool,
+        /// Löst ein altes Fenster desselben Monitors ab (wartet, bis es weg ist)
+        replace: bool,
+        /// Fensterlage (links, oben, rechts, unten) statt der automatischen Treppe
+        rect: Option<(i32, i32, i32, i32)>,
     }
 
     fn screen_info() -> (f32, (i32, i32)) {
@@ -199,7 +223,21 @@ mod app {
             .clone();
 
         // Pro Monitor nur ein Fenster: ist er schon offen, nichts doppelt starten.
-        let Some(claim) = registry::claim(&peer.name, cfg.monitor) else {
+        let claimed = if opts.replace {
+            // Neustart des eigenen Fensters: kurz warten, bis das alte Fenster den Monitor freigibt.
+            let mut c = None;
+            for _ in 0..80 {
+                c = registry::claim(&peer.name, cfg.monitor);
+                if c.is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            c
+        } else {
+            registry::claim(&peer.name, cfg.monitor)
+        };
+        let Some(claim) = claimed else {
             println!("Monitor {} von '{}' ist schon in einem Fenster geöffnet.", cfg.monitor, peer.name);
             return Ok(());
         };
@@ -212,7 +250,7 @@ mod app {
         let (scale, screen) = screen_info();
         // Seitenverhältnis: aus dem zuletzt gesehenen Host-Monitor, sonst 16:9 (nur für die Animation).
         let guess_aspect = zenview_proto::monitors::load(&peer.name).iter().find(|m| m.index == cfg.monitor).map(|m| m.width as f32 / m.height.max(1) as f32).unwrap_or(16.0 / 9.0);
-        let popout = opts.anim.then(|| Popout::start(peer.name.clone(), plan_rect(opts.slot, guess_aspect, scale, screen)));
+        let popout = opts.anim.then(|| Popout::start(peer.name.clone(), opts.rect.unwrap_or_else(|| plan_rect(opts.slot, guess_aspect, scale, screen))));
 
         let addr = match net::resolve(peer.addr.as_deref().ok_or_else(|| anyhow!("keine Adresse gespeichert"))?) {
             Ok(a) => a,
@@ -282,7 +320,8 @@ mod app {
         tx: Option<Arc<Mutex<zenview_proto::session::SecureSender>>>,
         stream: (u32, u32),
         stream_monitor: u8,
-        monitors: Vec<(u8, String)>,
+        decider: handoff::Decider,
+        started: Instant,
         win_size: (u32, u32),
         mods: ModifiersState,
         captured: bool,
@@ -300,9 +339,12 @@ mod app {
             let audio_available = primary && cfg.audio && feats & FEATURE_AUDIO != 0;
             let mic_available = primary && feats & FEATURE_MIC != 0;
             let cam_available = primary && feats & FEATURE_CAM != 0;
-            let shared = Arc::new(Shared::new(host_name.clone(), via_link, primary, audio_available, mic_available, conn.welcome.note.clone(), cfg.volume, cfg.mic).with_camera(cam_available, cfg.camera));
+            let shared = Arc::new(
+                Shared::new(host_name.clone(), via_link, primary, audio_available, mic_available, conn.welcome.note.clone(), cfg.volume, cfg.mic)
+                    .with_camera(cam_available, cfg.camera)
+                    .with_monitors(conn.welcome.monitors.clone(), feats & zenview_proto::audio::FEATURE_VDISPLAY != 0),
+            );
             let jitter = audio_available.then(|| Arc::new(Mutex::new(JitterBuffer::new(if via_link { 45 } else { 25 }, 160))));
-            let monitors = conn.welcome.monitors.iter().map(|m| (m.index, m.name.clone())).collect();
             App {
                 conn: Some(conn),
                 host_name,
@@ -322,7 +364,8 @@ mod app {
                 tx: None,
                 stream,
                 stream_monitor,
-                monitors,
+                decider: handoff::Decider::new(stream_monitor),
+                started: Instant::now(),
                 win_size: (1, 1),
                 mods: ModifiersState::empty(),
                 captured: false,
@@ -354,18 +397,27 @@ mod app {
             el.exit();
         }
 
+        fn monitor_ids(&self) -> Vec<u8> {
+            self.shared.monitors.lock().unwrap().iter().map(|m| m.index).collect()
+        }
+
         /// Öffnet einen weiteren Host-Monitor in einem zusätzlichen Fenster (eigener Prozess, eigene Sitzung).
         fn open_monitor(&self, n: u8) -> bool {
             if n == self.stream_monitor || registry::is_open(&self.host_name, n) {
                 return false;
             }
-            spawn_window(&self.host_name, n, self.monitors.iter().filter(|(i, _)| *i == self.stream_monitor || registry::is_open(&self.host_name, *i)).count())
+            let ids = self.monitor_ids();
+            if !ids.contains(&n) {
+                return false;
+            }
+            spawn_window(&self.host_name, n, ids.iter().filter(|i| **i == self.stream_monitor || registry::is_open(&self.host_name, **i)).count())
         }
 
         fn open_all(&self) {
-            let missing: Vec<u8> = self.monitors.iter().map(|(i, _)| *i).filter(|i| *i != self.stream_monitor && !registry::is_open(&self.host_name, *i)).collect();
+            let ids = self.monitor_ids();
+            let missing: Vec<u8> = ids.iter().copied().filter(|i| *i != self.stream_monitor && !registry::is_open(&self.host_name, *i)).collect();
             let host = self.host_name.clone();
-            let base = self.monitors.len() - missing.len();
+            let base = ids.len() - missing.len();
             std::thread::spawn(move || {
                 for (k, n) in missing.into_iter().enumerate() {
                     spawn_window(&host, n, base + k);
@@ -387,6 +439,94 @@ mod app {
                 w.set_cursor_visible(true);
                 self.captured = false;
             }
+        }
+
+        /// Dieses Fenster mit neuen Bild-Einstellungen neu starten (gleiche Lage, ohne Start-Animation).
+        fn relaunch(&mut self, el: &ActiveEventLoop, fps: u8, bitrate: u32, height: u32) {
+            if let Ok(mut st) = zenview_proto::settings::ClientSettings::load() {
+                let _ = st.set("fps", &fps.to_string());
+                let _ = st.set("bitrate_mbps", &bitrate.to_string());
+                let _ = st.set("resolution_height", &height.to_string());
+                let _ = st.save();
+            }
+            let Ok(exe) = std::env::current_exe() else { return };
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("connect").arg(&self.host_name).arg("--monitor").arg(self.stream_monitor.to_string());
+            cmd.arg("--fps").arg(fps.to_string()).arg("--bitrate").arg(bitrate.to_string()).arg("--resolution").arg(if height == 0 { "native".to_string() } else { height.to_string() });
+            cmd.arg("--no-anim").arg("--replace");
+            if self.opts.secondary {
+                cmd.arg("--secondary").arg("--slot").arg(self.opts.slot.to_string());
+            }
+            if let Some(w) = &self.window {
+                if let (Ok(p), s) = (w.outer_position(), w.inner_size()) {
+                    cmd.arg("--rect").arg(format!("{},{},{},{}", p.x, p.y, p.x + s.width as i32, p.y + s.height as i32));
+                }
+                if w.fullscreen().is_some() {
+                    cmd.arg("--fullscreen");
+                }
+            }
+            if self.captured {
+                cmd.arg("--capture-mouse");
+            }
+            if cmd.spawn().is_ok() {
+                self.shutdown(el, Some("Verbinde mit neuen Bild-Einstellungen neu …".into()));
+            }
+        }
+
+        /// Virtuellen Monitor beim Host anfordern (er erlaubt/bestätigt das); Standard: Auflösung des gezeigten Monitors.
+        fn request_virtual(&self, add: bool) {
+            let msg = if add {
+                let (w, h, hz) = self.shared.monitors.lock().unwrap().iter().find(|m| m.index == self.stream_monitor).map(|m| (m.width, m.height, m.refresh_hz)).unwrap_or((1920, 1080, 60));
+                ClientMsg::VdisplayAdd { width: w & !1, height: h & !1, hz: hz.clamp(24, 240) }
+            } else {
+                ClientMsg::VdisplayRemove
+            };
+            if let Some(tx) = &self.tx {
+                if tx.lock().unwrap().send(&msg).is_err() {
+                    self.shared.vd_busy.store(false, Ordering::SeqCst);
+                }
+            }
+        }
+
+        /// Neue Hostmaus-Position: im „Maus fangen“-Modus ggf. an das Fenster des Nachbarmonitors übergeben.
+        fn on_host_cursor(&mut self) {
+            if !self.captured {
+                return;
+            }
+            let Some(pos) = *self.shared.host_cursor.lock().unwrap() else { return };
+            let mons: Vec<handoff::Mon> = self.shared.monitors.lock().unwrap().iter().map(|m| handoff::Mon { index: m.index, x: m.x, y: m.y, w: m.width as i32, h: m.height as i32 }).collect();
+            let host = self.host_name.clone();
+            let now = self.started.elapsed().as_millis() as u64;
+            match self.decider.feed(now, pos, &mons, true, |n| registry::is_open(&host, n)) {
+                handoff::Step::Stay => {}
+                handoff::Step::Handoff(n) => {
+                    if !peer::hand_to(&self.host_name, n) {
+                        log::info!("Mausübergabe an Monitor {n}: Fenster nicht erreichbar");
+                    }
+                }
+                handoff::Step::Open(n) => {
+                    log::info!("Maus erreicht Monitor {n}: öffne dessen Fenster");
+                    self.open_monitor(n);
+                }
+            }
+        }
+
+        /// Ein anderes Fenster übergibt die Maus: Fokus, Zeiger an die passende Stelle setzen, fangen.
+        fn take_over(&mut self) {
+            let now = self.started.elapsed().as_millis() as u64;
+            self.decider.took_over(now);
+            let Some(w) = &self.window else { return };
+            w.focus_window();
+            let pos = *self.shared.host_cursor.lock().unwrap();
+            let mon = self.shared.monitors.lock().unwrap().iter().find(|m| m.index == self.stream_monitor).cloned();
+            if let (Some((px, py)), Some(m)) = (pos, mon) {
+                let (nx, ny) = handoff::normalize(&handoff::Mon { index: m.index, x: m.x, y: m.y, w: m.width as i32, h: m.height as i32 }, px, py);
+                let r = letterbox(self.stream, self.win_size);
+                let x = r.left as f64 + nx as f64 * (r.right - r.left) as f64;
+                let y = r.top as f64 + ny as f64 * (r.bottom - r.top) as f64;
+                let _ = w.set_cursor_position(PhysicalPosition::new(x, y));
+            }
+            self.set_capture(true);
         }
 
         fn toggle_fullscreen(&self) {
@@ -443,7 +583,7 @@ mod app {
             let Some(conn) = self.conn.take() else { return };
             let (sw, sh) = self.stream;
             let (scale, screen) = self.scale_screen;
-            let (l, t, r, b) = plan_rect(self.opts.slot, sw as f32 / sh.max(1) as f32, scale, screen);
+            let (l, t, r, b) = self.opts.rect.unwrap_or_else(|| plan_rect(self.opts.slot, sw as f32 / sh.max(1) as f32, scale, screen));
             let mut attrs = Window::default_attributes()
                 .with_title(format!("Zenview – {}", self.host_name))
                 .with_position(PhysicalPosition::new(l, t))
@@ -486,7 +626,8 @@ mod app {
             std::thread::spawn({
                 let (rtt, proxy) = (rtt.clone(), self.proxy.clone());
                 let rx = conn.rx;
-                move || net::control_thread(rx, rtt, start, proxy)
+                let shared = shared.clone();
+                move || net::control_thread(rx, rtt, start, proxy, shared)
             });
             std::thread::spawn({
                 let (tx, shared) = (tx.clone(), shared.clone());
@@ -543,9 +684,26 @@ mod app {
                 proxy: self.proxy.clone(),
                 video: hwnd.0 as isize,
                 host: self.host_name.clone(),
-                monitors: self.monitors.clone(),
                 current: self.stream_monitor,
+                fps: self.cfg.fps,
+                bitrate_mbps: self.cfg.bitrate_mbps,
+                height: self.cfg.resolution_height,
             }));
+            // Peer-Verbindung: andere Fenster desselben Hosts können uns die Maus übergeben.
+            if let Some(mut slot) = peer::Slot::publish(&self.host_name, self.stream_monitor, hwnd.0 as isize) {
+                let (proxy, shared) = (self.proxy.clone(), self.shared.clone());
+                std::thread::Builder::new()
+                    .name("peer".into())
+                    .spawn(move || {
+                        while !shared.stopped() {
+                            if slot.taken() {
+                                let _ = proxy.send_event(UserEvent::TakeOver);
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(8));
+                        }
+                    })
+                    .ok();
+            }
             if self.cfg.fullscreen {
                 if let Some(w) = &self.window {
                     w.set_fullscreen(Some(Fullscreen::Borderless(None)));
@@ -586,7 +744,16 @@ mod app {
                         self.pressed.clear();
                         self.send(InputEvent::ReleaseAll);
                     }
+                    DashAction::OpenMonitor(n) => {
+                        self.open_monitor(n);
+                    }
+                    DashAction::Relaunch { fps, bitrate, height } => self.relaunch(el, fps, bitrate, height),
+                    DashAction::AddVirtual => self.request_virtual(true),
+                    DashAction::RemoveVirtual => self.request_virtual(false),
                 },
+                UserEvent::HostCursor => self.on_host_cursor(),
+                UserEvent::TakeOver => self.take_over(),
+                UserEvent::MonitorsChanged => {}
                 UserEvent::Cursor(c) => {
                     let mut rgba = c.bgra.clone();
                     for px in rgba.chunks_exact_mut(4) {

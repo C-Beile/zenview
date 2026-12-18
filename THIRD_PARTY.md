@@ -11,6 +11,11 @@ Zenview enthält **keinen** Code aus Sunshine, Moonlight, Apollo oder Parsec (GP
 
 Die virtuelle Kamera (`crates/zenview-vcam`) ist eine **eigene Rust-Implementierung**; als Referenz für den Ablauf (Aktivierung → Quelle → Stream, nötige Attribute) wurde das öffentliche Microsoft-Beispiel „VirtualCamera“ (Windows-Camera, MIT-Lizenz) gelesen, es wurde **kein Code übernommen**.
 
+**Virtuelle Monitore:** Das portable ZIP enthält im Ordner `vdd/` den **Virtual Display Driver** von VirtualDrivers
+(<https://github.com/VirtualDrivers/Virtual-Display-Driver>, **MIT**, Lizenztext liegt in `vdd/LICENSE.txt`), unverändert, Release 26.12.3, mit
+SignPath-Foundation-Signatur. Die CI lädt genau diesen Stand, prüft SHA-256 (`9238068C…C066`) und die Signatur und bricht sonst ab.
+Er wird nur auf Wunsch einmalig mit Administratorrechten eingerichtet. Sunshine/Apollo/SudoVDA (GPL-3.0) dienten höchstens als Leseprobe, Code daraus ist nicht enthalten.
+
 Zur Laufzeit optional (vom Nutzer installiert, nicht mitgeliefert): ViGEmBus (BSD-3-Clause) für virtuelle Gamepads.
 Vollständige Lizenzliste: `cargo install cargo-license && cargo license`.
 

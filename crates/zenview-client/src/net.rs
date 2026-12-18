@@ -18,7 +18,7 @@ use winit::event_loop::EventLoopProxy;
 
 pub use zenview_proto::clientnet::{connect, pair, resolve, Connection};
 
-pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Instant, proxy: EventLoopProxy<UserEvent>) {
+pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Instant, proxy: EventLoopProxy<UserEvent>, shared: Arc<Shared>) {
     loop {
         match rx.recv::<HostMsg>() {
             Ok(HostMsg::Pong(t)) => {
@@ -34,6 +34,19 @@ pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Ins
             Ok(HostMsg::Bye(r)) => {
                 let _ = proxy.send_event(UserEvent::Quit(format!("Host hat die Verbindung beendet: {r}")));
                 return;
+            }
+            Ok(HostMsg::CursorPos { x, y }) => {
+                *shared.host_cursor.lock().unwrap() = Some((x, y));
+                let _ = proxy.send_event(UserEvent::HostCursor);
+            }
+            Ok(HostMsg::Monitors(m)) => {
+                zenview_proto::monitors::save(&shared.host_name, &m);
+                *shared.monitors.lock().unwrap() = m;
+                let _ = proxy.send_event(UserEvent::MonitorsChanged);
+            }
+            Ok(HostMsg::VdisplayResult { ok, note }) => {
+                *shared.vd_note.lock().unwrap() = if ok { String::new() } else { note };
+                shared.vd_busy.store(false, Ordering::SeqCst);
             }
             Ok(HostMsg::Welcome(_)) => {}
             Err(e) => {

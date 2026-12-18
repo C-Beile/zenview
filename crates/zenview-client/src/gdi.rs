@@ -5,7 +5,7 @@ use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 
-pub type Rgb = (u8, u8, u8);
+pub use zenview_proto::theme::Rgb;
 
 pub fn rgb(c: Rgb) -> COLORREF {
     COLORREF(c.0 as u32 | (c.1 as u32) << 8 | (c.2 as u32) << 16)
@@ -37,10 +37,6 @@ pub fn scale_of(hwnd: HWND) -> f32 {
     } else {
         d as f32 / 96.0
     }
-}
-
-pub fn contains(r: &RECT, x: i32, y: i32) -> bool {
-    x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
 pub unsafe fn fill_round(hdc: HDC, r: &RECT, c: Rgb, radius: i32) {

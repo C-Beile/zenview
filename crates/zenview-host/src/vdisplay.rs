@@ -57,6 +57,32 @@ fn run(setting: &str, peer: &str, req: Req, access: &AccessController) -> Result
         access.event(format!("Virtueller Monitor für {peer}: vom Host abgelehnt"));
         return Err("Der Host hat abgelehnt".into());
     }
+    match req {
+        Req::Add(m) => access.event(format!("{peer} legt einen virtuellen Monitor an ({m})")),
+        Req::Remove => access.event(format!("{peer} entfernt einen virtuellen Monitor")),
+    }
+    change(req)
+}
+
+/// Legt einen virtuellen Monitor an, weil der Besitzer es in der Oberfläche so wollte (keine Nachfrage).
+pub fn add_local(m: Mode) -> Result<(), String> {
+    zenview_vdd::validate_mode(m)?;
+    require_ready()?;
+    change(Req::Add(m))
+}
+
+/// Entfernt den zuletzt angelegten virtuellen Monitor (Besitzer, ohne Nachfrage).
+pub fn remove_local() -> Result<(), String> {
+    require_ready()?;
+    change(Req::Remove)
+}
+
+fn require_ready() -> Result<(), String> {
+    offered("erlauben")
+}
+
+/// Der eigentliche Ablauf: Treiber einstellen, auf Windows warten, Modus setzen.
+fn change(req: Req) -> Result<(), String> {
     let have = zenview_vdd::virtual_displays();
     let (_, mut modes) = zenview_vdd::current();
     match req {
@@ -68,10 +94,9 @@ fn run(setting: &str, peer: &str, req: Req, access: &AccessController) -> Result
             if !modes.contains(&m) {
                 modes.push(m);
             }
-            access.event(format!("{peer} legt einen virtuellen Monitor an ({m})"));
             zenview_vdd::apply(have.len() as u8 + 1, &modes).map_err(|e| format!("{e:#}"))?;
             if !zenview_vdd::wait_for_count(have.len() + 1, std::time::Duration::from_secs(15)) {
-                return Err("Der Treiber hat den Monitor nicht angelegt (siehe zenview.log am Host)".into());
+                return Err("Der Treiber hat den Monitor nicht angelegt (siehe zenview.log)".into());
             }
             // Den neuen Monitor auf die gewünschte Auflösung stellen
             let now = zenview_vdd::virtual_displays();
@@ -85,7 +110,6 @@ fn run(setting: &str, peer: &str, req: Req, access: &AccessController) -> Result
             if have.is_empty() {
                 return Err("Es gibt keinen virtuellen Monitor zum Entfernen".into());
             }
-            access.event(format!("{peer} entfernt einen virtuellen Monitor"));
             zenview_vdd::apply(have.len() as u8 - 1, &modes).map_err(|e| format!("{e:#}"))?;
             zenview_vdd::wait_for_count(have.len() - 1, std::time::Duration::from_secs(15));
         }

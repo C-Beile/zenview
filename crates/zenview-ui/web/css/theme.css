@@ -1,0 +1,16 @@
+/* Farbpalette – dieselben Werte wie zenview-proto/src/theme.rs (ein Test hält beide gleich).
+   Schwarz mit leichtem Violettstich, ein gedämpftes Violett als einziger Akzent. */
+:root{
+  --bg:#0e0d14;
+  --surface:#16141f;
+  --card:#1f1c2c;
+  --card-hot:#2b263f;
+  --line:#322d48;
+  --txt:#e6e3f0;
+  --mute:#86809e;
+  --accent:#7c5cc4;
+  --accent-dim:#4a3878;
+  --ok:#6ca88c;
+  --warn:#c6a060;
+  --bad:#c05c70;
+}

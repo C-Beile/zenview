@@ -55,6 +55,15 @@ pub struct Shared {
     pub host_name: String,
     pub via_link: bool,
     pub primary: bool,
+    /// Letzte vom Host gemeldete Mausposition (Desktop-Pixel).
+    pub host_cursor: Mutex<Option<(i32, i32)>>,
+    /// Monitorliste des Hosts (wird bei virtuellen Monitoren aktualisiert).
+    pub monitors: Mutex<Vec<zenview_proto::control::MonitorInfo>>,
+    /// Darf dieses Fenster virtuelle Monitore anlegen (Host erlaubt es)?
+    pub vdisplay: bool,
+    /// Letzte Rückmeldung des Hosts zu virtuellen Monitoren (leer = keine) und ob eine Anfrage läuft.
+    pub vd_note: Mutex<String>,
+    pub vd_busy: AtomicBool,
 }
 
 impl Shared {
@@ -82,7 +91,18 @@ impl Shared {
             host_name,
             via_link,
             primary,
+            host_cursor: Mutex::new(None),
+            monitors: Mutex::new(Vec::new()),
+            vdisplay: false,
+            vd_note: Mutex::new(String::new()),
+            vd_busy: AtomicBool::new(false),
         }
+    }
+
+    pub fn with_monitors(mut self, mons: Vec<zenview_proto::control::MonitorInfo>, vdisplay: bool) -> Shared {
+        self.monitors = Mutex::new(mons);
+        self.vdisplay = vdisplay;
+        self
     }
 
     /// Kamera-Zustand setzen (nach `new`): `on` wirkt nur, wenn der Host sie bereitstellt.

@@ -23,9 +23,12 @@ pub struct MonitorInfo {
     pub height: u32,
     pub refresh_hz: u32,
     /// Position des Monitors auf dem Host-Desktop (linke obere Ecke, Pixel; kann negativ sein).
+    #[serde(default)]
     pub x: i32,
+    #[serde(default)]
     pub y: i32,
     /// Virtueller Monitor (Zenview-Treiber für virtuelle Bildschirme)
+    #[serde(default)]
     pub virt: bool,
 }
 

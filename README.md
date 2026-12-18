@@ -31,13 +31,41 @@ Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Admi
 | **Ton Host → Client** (WASAPI-Mitschnitt, 48 kHz Stereo, Jitter-Buffer) | implementiert; Format-Wandlung/Puffer **Unit-getestet**; echtes Audio **ungetestet auf Hardware** |
 | **Mikrofon Client → Host** (standardmäßig aus, jederzeit abschaltbar; Ausgabe auf ein virtuelles Audiokabel am Host) | implementiert, **ungetestet**; braucht am Host ein virtuelles Audiokabel (z. B. VB-CABLE, **nicht** mitgeliefert) |
 | **Webcam Client → Host** als virtuelle Kamera „Zenview Kamera“ (standardmäßig aus, `Strg+Alt+V`, Kamera-LED geht beim Ausschalten sofort aus) | **experimentell, nur Windows 11**: JPEG-Wandlung, Übertragung, Zusammensetzen, Austauschdatei und die Kamera-Quelle (DLL, getrieben wie vom Frame Server, 30 fps, Inhalt, „Kein Signal“) sind **in der Windows-CI getestet**. **Nicht gelungen:** auf dem CI-Server (Windows Server 2025) lehnt Windows das Anlegen der virtuellen Kamera mit „Zugriff verweigert“ ab, obwohl die COM-Klasse gefunden und die DLL von LocalService geladen werden kann – ob ein echtes Windows 11 sie annimmt, ist **offen**. Aufnahme der echten Webcam und Sichtbarkeit in Discord/Teams/OBS sind **ungetestet** |
-| Virtuelle Monitore (Treiber), LAN-Suche | **noch nicht vorhanden** (virtuelle Monitore brauchen einen Treiber; wird erst gebaut, wenn er sicher testbar ist) |
+| **Fließender Monitorwechsel**: Maus über die Kante von Monitor 1 zu Monitor 2 – das passende Fenster übernimmt automatisch (öffnet sich bei Bedarf) | implementiert, Entscheidungslogik **Unit-getestet**; echtes 2-Monitor-Streaming und Fokuswechsel **ungetestet auf Hardware** |
+| **Virtuelle Monitore** (Treiber „Virtual Display Driver“, MIT, signiert; Auflösung/Hz frei wählbar, bis 4; auch ohne echten Bildschirm) | Einrichtung, Anlegen von zwei Monitoren, Moduswechsel und Entfernen laufen in der Windows-CI **wirklich durch** (Server ohne GPU); der Eventlog dort meldet allerdings Abstürze des Treiber-Prozesses. **Streamen eines virtuellen Monitors mit NVIDIA-Karte ungetestet** |
+| **Dashboard mit Einstellungen** (Lautstärke in %, FPS, Bitrate, Auflösung, virtuelle Monitore – per Klick, nicht per Hover) | implementiert, Layout **getestet**; Aussehen/Bedienung **ungetestet** |
+| LAN-Suche | noch nicht vorhanden |
 
 Bekannte Einschränkungen: nur H.264; nur IPv4-Host-Bind; Steuerkanal per TCP
 (Internet-Betrieb nur über Portweiterleitung oder VPN wie Tailscale); ein Gerät gleichzeitig (mit mehreren Fenstern); Ton/Mikrofon nur im Hauptfenster (dem ersten); NVENC-Sitzungslimit der Grafikkarte begrenzt die Zahl gleichzeitiger Fenster; Auflösungswechsel am Host
 beendet die Sitzung; Sperrbildschirm/UAC-Dialoge und Fenster mit Administratorrechten sind
 ohne Admin-Start des Hosts weder sichtbar noch bedienbar (Windows-Sicherheitsgrenze, UIPI);
 die Oberfläche braucht Microsoft Edge oder Chrome (sonst öffnet sie sich im Standardbrowser).
+
+## Virtuelle Monitore
+
+Im Dashboard im Stream (Kapsel oben anklicken → „Monitore“ → **＋ virtuell**) oder in der Oberfläche unter *Hosten → Virtuelle Monitore* legst du Monitore an, die es am PC nicht gibt:
+Auflösung und Bildwiederholrate wählbar (640×480 bis 7680×4320, 24–240 Hz), bis zu 4. Gäste dürfen das nur, wenn der Host es erlaubt (`vdisplay`: **aus**, **fragen** – Standard, Abfrage am Host wie bei Mikrofon/Kamera – oder **erlauben**).
+
+- **Einmalig, optional, mit Administratorrechten:** *Hosten → Virtuelle Monitore → Einrichten* (Windows-Abfrage). Das installiert den signierten MIT-Treiber „Virtual Display Driver“ aus dem Ordner `vdd\` (Prüfung der Signatur durch Zenview vorher), trägt den Signierer („SignPath Foundation“) als vertrauenswürdigen Herausgeber ein und legt `C:\VirtualDisplayDriver\vdd_settings.xml` an. Rückgängig: „Entfernen“ an derselben Stelle. **Zenview selbst läuft weiterhin ohne Admin**; ohne Einrichtung gibt es nur keine virtuellen Monitore.
+- **Grenzen:** Der virtuelle Monitor hängt an der Grafikkarte, die Windows ihm zuweist; für schnelles Streamen muss das die NVIDIA-Karte sein (Windows-Einstellung „Grafik“). Beim Anlegen/Entfernen ordnet Windows die Monitore neu an – Fenster werden dann neu zugeordnet. Der Eventlog der CI-Maschine zeigt Treiberabstürze (ohne GPU), auf Hardware offen.
+
+## Fließender Monitorwechsel
+
+Streamt ein Fenster Monitor 1 und die Maus läuft am Host über die Kante auf Monitor 2, gibt das Fenster die Eingabe an das Fenster von Monitor 2 ab; es gibt keinen Haken mehr im „gefangenen“ Fenster. Fehlt das Fenster, öffnet Zenview es (mit Wartezeit, damit nichts flackert).
+
+## Lautstärke
+
+Die Lautstärke wird in **Prozent** angezeigt. Der Wert 100 % entspricht dem, was vorher etwa 30 % waren (−9 dB), der Regler ist quadratisch (feine Schritte im leisen Bereich). Gespeicherte alte Einstellungen werden dadurch automatisch leiser.
+
+## Roadmap: jede GPU, auch ohne GPU
+
+Heute encodiert Zenview nur mit **NVENC** (NVIDIA). Ziel: jede Grafikkarte jeder Marke und notfalls die CPU.
+Geplant (ungebaut): ein Encoder-Trait mit austauschbaren Backends – (1) NVENC (vorhanden), (2) **Windows-Media-Foundation-H.264-Encoder**: nimmt automatisch Hardware-Encoder von AMD (AMF), Intel (QuickSync) und NVIDIA und fällt auf Microsofts eingebauten Software-Encoder zurück, lizenzsauber und ohne zusätzliche DLLs, (3) optional **OpenH264** (BSD) als reiner CPU-Weg. Aufnahme (Desktop Duplication) und Decoder (Media Foundation) sind bereits herstellerneutral; für den CPU-Weg kommt eine eigene Farbraum-Wandlung (BGRA → NV12) hinzu, mit Texturen auf der GPU, wo möglich. Das kommt in einer späteren Version.
+
+## Audio und Treiber – was geht und was nicht
+
+Host-Ton zum Client braucht **keinen Treiber** (WASAPI-Mitschnitt). Für das **Mikrofon des Gastes** braucht es am Host ein virtuelles Kabel (z. B. VB-CABLE, nicht mitgeliefert). Ein eigener Zenview-Audiotreiber ist **nicht** eingebaut, weil: der quelloffene „Virtual-Audio-Driver“ (MIT) nur im Testsignierungs-Modus läuft (Wasserzeichen, Probleme mit Secure Boot/Anti-Cheat) und keine Schnittstelle zum Einspeisen von Ton hat; ein eigener Treiber unter anderem Namen braucht eine Microsoft-Hardware-Dev-Center-Signatur (Konto + Zertifikat). Das ist ein späterer, kostenpflichtiger Schritt.
 
 ## Internet ohne Portfreigabe (Zenview-Netz)
 
@@ -98,7 +126,7 @@ Beide Seiten brauchen nur `zenview.exe` aus der ZIP (CI-Artefakt `Zenview-portab
 3. **Client:** beim Host auf **Verbinden** klicken → Stream-Fenster öffnet sich.
 4. Prüfen: Bild erscheint; Banner „… ist mit diesem PC verbunden“ am Host; Maus/Tastatur steuern den Host;
    Titelzeile zeigt fps, Mbit/s und Latenzanteile. `Strg+Alt+M` fängt die Maus (Spielmodus),
-   `Strg+Alt+F` Vollbild, `Strg+Alt+D` Dashboard, `Strg+Alt+S` Ton stumm, `Strg+Alt+K` Mikrofon, `Strg+Alt+1…9` weiteren Monitor öffnen, `Strg+Alt+Q` trennen. „Trennen“ im Banner oder in der Oberfläche beendet die Sitzung.
+   `Strg+Alt+F` Vollbild, `Strg+Alt+D` Dashboard (oder Kapsel anklicken), `Strg+Alt+S` Ton stumm, `Strg+Alt+K` Mikrofon, `Strg+Alt+1…9` weiteren Monitor öffnen, `Strg+Alt+Q` trennen. „Trennen“ im Banner oder in der Oberfläche beendet die Sitzung.
 5. Sicherheit prüfen: ein zweites Gerät ohne Einladung darf nicht verbinden; „Sperren“ wirft das Gerät sofort raus.
 6. Optional Gamepad: ViGEmBus am Host installiert (einmalig, Admin) und Controller am Client.
 7. Rückmeldung bitte: Latenzwerte der Titelzeile (Host/Netz/Client), Auflösung, GPU-Modelle, Fehlermeldungen

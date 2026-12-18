@@ -46,7 +46,7 @@ Legende: ✅ eingebaut und wirksam · 🟡 teilweise · ⏳ geplant (Etappe) · 
 | Gäste annehmen / rauswerfen | nur gekoppelte Geräte; „Trennen“ im Host-Banner; Bestätigungsdialog bei neuer Verbindung ⏳ E6 | 🟡 |
 | Nur zuschauen (Eingaben sperren) | `allow_input`, `allow_gamepad` | ✅ |
 | Fehlerkorrektur | `fec_percent` | ✅ (bei Parsec nicht einstellbar) |
-| Virtuelle Displays / Fallback | – | ⏳ E3, braucht einmalig Admin (Treiber) |
+| Virtuelle Displays | `vdisplay` (aus / fragen / erlauben), Dashboard und Oberfläche | 🟡 eingebaut (v0.1.11), Treiber „Virtual Display Driver“ (MIT, signiert), einmalig optional Admin; **auf echter GPU ungetestet** |
 | Echo-Auswahl (App vom Ton ausnehmen) | – | ⏳ E2 |
 | Mehrere gleichzeitige Gäste | eine Sitzung | ❌ vorerst |
 | Dienst/Autostart | – | ⏳ E6 (Autostart ohne Admin über den Benutzer-Autostart) |

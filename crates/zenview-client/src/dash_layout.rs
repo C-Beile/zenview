@@ -185,32 +185,32 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
     let tiles = row(pad, y, inner, px(64.0), 5, gap);
     let (snd, mic, cam, inp, full) = (&tiles[0], &tiles[1], &tiles[2], &tiles[3], &tiles[4]);
     let mut t = Item::new(*snd, Kind::Tile, Action::ToggleSound, "Ton");
-    t.icon = if v.muted { "🔇" } else { "🔊" };
+    t.icon = if v.muted { "\u{E74F}" } else { "\u{E767}" };
     t.on = v.audio_available && !v.muted;
     t.enabled = v.primary && v.audio_available;
     t.sub = if !v.primary { "Hauptfenster".into() } else if !v.audio_available { "nicht da".into() } else if v.muted { "stumm".into() } else { format!("{} %", v.volume) };
     t.value = if t.on { v.out_level } else { -1.0 };
     items.push(t);
     let mut t = Item::new(*mic, Kind::Tile, Action::ToggleMic, "Mikro");
-    t.icon = "🎤";
+    t.icon = "\u{E720}";
     t.on = v.mic_on;
     t.enabled = v.primary && v.mic_available;
     t.sub = if !v.primary { "Hauptfenster".into() } else if !v.mic_available { "Host: aus".into() } else if v.mic_on { "sendet".into() } else if !v.mic_error.is_empty() { "Fehler".into() } else { "aus".into() };
     t.value = if v.mic_on { v.mic_level } else { -1.0 };
     items.push(t);
     let mut t = Item::new(*cam, Kind::Tile, Action::ToggleCam, "Kamera");
-    t.icon = "📷";
+    t.icon = "\u{E722}";
     t.on = v.cam_on;
     t.enabled = v.primary && v.cam_available;
     t.sub = if !v.primary { "Hauptfenster".into() } else if !v.cam_available { "Host: aus".into() } else if v.cam_on { "sendet".into() } else if !v.cam_error.is_empty() { "Fehler".into() } else { "aus".into() };
     items.push(t);
     let mut t = Item::new(*inp, Kind::Tile, Action::ToggleInput, if v.input_on { "Steuern" } else { "Zusehen" });
-    t.icon = if v.input_on { "🖱" } else { "👁" };
+    t.icon = if v.input_on { "\u{E765}" } else { "\u{E7B3}" };
     t.on = v.input_on;
     t.sub = if v.input_on { "Maus & Tasten".into() } else { "keine Eingabe".into() };
     items.push(t);
     let mut t = Item::new(*full, Kind::Tile, Action::Fullscreen, "Vollbild");
-    t.icon = "⛶";
+    t.icon = "\u{E740}";
     t.sub = "Strg+Alt+F".into();
     items.push(t);
     y += px(64.0) + px(18.0);
@@ -291,7 +291,7 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
         i += n;
         y += px(46.0) + px(6.0);
     }
-    if !v.vdisplay && !v.vdisplay_note.is_empty() {
+    if !v.vdisplay_note.is_empty() {
         let mut n = Item::new(R::new(pad, y, w - pad, y + px(20.0)), Kind::Heading, Action::None, "");
         n.sub = v.vdisplay_note.clone();
         items.push(n);

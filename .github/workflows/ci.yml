@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p zenview-proto -p zenview-ui -p zenview-link
+      - run: cargo test -p zenview-proto -p zenview-ui -p zenview-link -p zenview-vdd -p zenview-client
   windows-build:
     runs-on: windows-latest
     permissions:
@@ -51,10 +51,31 @@ jobs:
       - name: Smoke-Test (Koppeln, Einstellungen, Oberfläche, Freigabe am Host)
         shell: pwsh
         run: ./scripts/smoke.ps1
+      - name: Treiber für virtuelle Monitore holen und prüfen (fester Stand, Hash und Signatur)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "26.12.3"
+          $sha = "9238068C6288E05445381E7BFB111D71E1A554D44F5F9293D5156D181C83C066"
+          New-Item -ItemType Directory vdd-dl | Out-Null
+          gh release download $tag --repo VirtualDrivers/Virtual-Display-Driver --pattern "VirtualDisplayDriver-x64.Driver.Only.zip" --dir vdd-dl
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $h = (Get-FileHash vdd-dl/VirtualDisplayDriver-x64.Driver.Only.zip -Algorithm SHA256).Hash
+          if ($h -ne $sha) { Write-Host "FEHLER: Hash $h passt nicht zu $sha"; exit 1 }
+          Expand-Archive vdd-dl/VirtualDisplayDriver-x64.Driver.Only.zip vdd-dl/x
+          foreach ($f in "MttVDD.cat", "MttVDD.dll") {
+            $sig = Get-AuthenticodeSignature "vdd-dl/x/$f"
+            Write-Host "$f : $($sig.Status) / $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "SignPath Foundation") { Write-Host "FEHLER: Signatur von $f nicht gültig"; exit 1 }
+          }
+          gh api repos/VirtualDrivers/Virtual-Display-Driver/contents/LICENSE --jq .download_url | ForEach-Object { Invoke-WebRequest $_ -OutFile vdd-dl/x/LICENSE.txt }
+          if (-not (Test-Path vdd-dl/x/LICENSE.txt)) { Write-Host "FEHLER: Lizenztext fehlt"; exit 1 }
       - name: Portable ZIP
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist/Zenview | Out-Null
+          New-Item -ItemType Directory dist/Zenview/vdd | Out-Null
+          Copy-Item vdd-dl/x/MttVDD.cat, vdd-dl/x/MttVDD.dll, vdd-dl/x/MttVDD.inf, vdd-dl/x/vdd_settings.xml, vdd-dl/x/LICENSE.txt dist/Zenview/vdd/
           Copy-Item target/release/zenview.exe, target/release/zenview-host.exe, target/release/zenview-client.exe dist/Zenview/
           Copy-Item target/release/zenview_vcam.dll dist/Zenview/zenview-vcam.dll
           Copy-Item README.md, THIRD_PARTY.md dist/Zenview/

@@ -5,6 +5,7 @@
 //! läuft der Stream trotzdem normal weiter.
 
 use crate::gdi::*;
+use zenview_proto::theme::*;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -80,9 +81,6 @@ impl Popout {
     }
 }
 
-const VIOLET: Rgb = (124, 92, 255);
-const TEAL: Rgb = (34, 211, 238);
-const WHITE: Rgb = (255, 255, 255);
 
 fn lerp(a: i32, b: i32, t: f32) -> i32 {
     (a as f32 + (b - a) as f32 * t).round() as i32
@@ -120,24 +118,26 @@ fn frame_state(c: &Ctl, ms: f32) -> (RECT, u8, bool) {
 unsafe fn paint(hwnd: HWND, c: &Ctl, ms: f32) {
     buffered(hwnd, |hdc, rc| {
         let (w, h) = (rc.right, rc.bottom);
-        // Farbverlauf (senkrecht, in Bändern)
+        // ruhiger, fast schwarzer Verlauf mit einem Hauch Violett
         let mut y = 0;
         while y < h {
             let band = RECT { left: 0, top: y, right: w, bottom: (y + 6).min(h) };
-            fill_rect(hdc, &band, mix(VIOLET, TEAL, y as f32 / h.max(1) as f32));
+            fill_rect(hdc, &band, mix(SURFACE, BG, y as f32 / h.max(1) as f32));
             y += 6;
         }
-        let s = (h as f32 / 560.0).clamp(0.35, 1.4);
+        let s = (h as f32 / 560.0).clamp(0.5, 1.3);
         let (cx, cy) = (w / 2, h / 2);
         let loading = c.phase.load(Ordering::SeqCst) == PHASE_LOADING;
 
-        // Logo: weißer Bildschirm mit Wiedergabe-Dreieck
-        let (lw, lh) = ((150.0 * s) as i32, (96.0 * s) as i32);
-        let logo = RECT { left: cx - lw / 2, top: cy - lh / 2 - (40.0 * s) as i32, right: cx + lw / 2, bottom: cy + lh / 2 - (40.0 * s) as i32 };
-        fill_round(hdc, &logo, WHITE, (26.0 * s) as i32);
-        let (tx, ty, tr) = ((logo.left + logo.right) / 2, (logo.top + logo.bottom) / 2, (24.0 * s) as i32);
+        // Kleines Logo: Bildschirm-Umriss in Violett mit Wiedergabe-Dreieck
+        let (lw, lh) = ((56.0 * s) as i32, (38.0 * s) as i32);
+        let logo = RECT { left: cx - lw / 2, top: cy - lh / 2 - (28.0 * s) as i32, right: cx + lw / 2, bottom: cy + lh / 2 - (28.0 * s) as i32 };
+        fill_round(hdc, &logo, ACCENT, (10.0 * s) as i32);
+        let inner = RECT { left: logo.left + 2, top: logo.top + 2, right: logo.right - 2, bottom: logo.bottom - 2 };
+        fill_round(hdc, &inner, CARD, (9.0 * s) as i32);
+        let (tx, ty, tr) = ((logo.left + logo.right) / 2, (logo.top + logo.bottom) / 2, (8.0 * s) as i32);
         let tri = [POINT { x: tx - tr / 2, y: ty - tr }, POINT { x: tx - tr / 2, y: ty + tr }, POINT { x: tx + tr, y: ty }];
-        let br = CreateSolidBrush(rgb(VIOLET));
+        let br = CreateSolidBrush(rgb(mix(TEXT, ACCENT, 0.3)));
         let old_b = SelectObject(hdc, br.into());
         let old_p = SelectObject(hdc, GetStockObject(NULL_PEN));
         let _ = Polygon(hdc, &tri);
@@ -146,16 +146,16 @@ unsafe fn paint(hwnd: HWND, c: &Ctl, ms: f32) {
         let _ = DeleteObject(br.into());
 
         // Text
-        let f1 = font((34.0 * s) as i32, 700, w!("Segoe UI"));
-        let f2 = font((20.0 * s) as i32, 400, w!("Segoe UI"));
+        let f1 = font((22.0 * s) as i32, 600, w!("Segoe UI"));
+        let f2 = font((15.0 * s) as i32, 400, w!("Segoe UI"));
         let old = SelectObject(hdc, f1.into());
-        let mut r1 = RECT { left: 0, top: logo.bottom + (24.0 * s) as i32, right: w, bottom: logo.bottom + (24.0 * s) as i32 + (48.0 * s) as i32 };
-        text(hdc, &c.label, &mut r1, WHITE, DT_CENTER | DT_END_ELLIPSIS);
+        let mut r1 = RECT { left: 0, top: logo.bottom + (18.0 * s) as i32, right: w, bottom: logo.bottom + (18.0 * s) as i32 + (34.0 * s) as i32 };
+        text(hdc, &c.label, &mut r1, TEXT, DT_CENTER | DT_END_ELLIPSIS);
         SelectObject(hdc, f2.into());
         let dots = ((ms / 280.0) as usize) % 4;
         let sub = if loading { format!("Verbinde{}", ".".repeat(dots)) } else { "Verbunden".to_string() };
-        let mut r2 = RECT { left: 0, top: r1.bottom, right: w, bottom: r1.bottom + (34.0 * s) as i32 };
-        text(hdc, &sub, &mut r2, mix(WHITE, VIOLET, 0.25), DT_CENTER);
+        let mut r2 = RECT { left: 0, top: r1.bottom, right: w, bottom: r1.bottom + (26.0 * s) as i32 };
+        text(hdc, &sub, &mut r2, MUTED, DT_CENTER);
         SelectObject(hdc, old);
         let _ = DeleteObject(f1.into());
         let _ = DeleteObject(f2.into());
