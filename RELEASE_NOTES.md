@@ -1,6 +1,8 @@
-## Zenview v0.1.7 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
+## Zenview v0.1.8 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
 
-**Neu in v0.1.7: weißer Bildschirm behoben, neue Oberfläche, neue Host-Leiste.**
+**Neu in v0.1.8 (gleicher Inhalt wie v0.1.7, plus):** Hat ein Grafikgerät keinen Video-Prozessor, läuft die Anzeige jetzt trotzdem (CPU-Weg) statt mit „Grafik-Initialisierung fehlgeschlagen“ abzubrechen. Dieser Weg wird in der Windows-CI jetzt wirklich ausgeführt (in v0.1.7 wurde der Test dort übersprungen).
+
+**v0.1.7: weißer Bildschirm behoben, neue Oberfläche, neue Host-Leiste.**
 - **Weißer Bildschirm:** Host, Netz und Decoder liefen bereits (60 fps im Titel), aber **jedes** Bild scheiterte beim Zeichnen im Client mit „Falscher Parameter“ (E_INVALIDARG) – gefunden über das Client-Log. Der Client probiert jetzt automatisch drei Anzeigewege (GPU direkt → GPU mit Kopie → CPU-Rückfall) und wechselt bei Fehlern selbst; der genaue Fehler steht im Log und, falls gar nichts geht, in der Fensterleiste. Der CPU-Weg ist unter Linux getestet, die Anzeigewege laufen in der Windows-CI auf D3D11. **Auf echter Hardware noch nicht gesehen – bitte testen.** Im Log steht „Anzeige: Modus … funktioniert“.
 - **Monitore:** Unter „Hosten“ siehst du die Bildschirme deines PCs als Karten (plus gestrichelte Platzhalter für virtuelle Monitore – die gibt es **noch nicht**, sie brauchen einen Treiber, Etappe 3). Unter „Verbinden“ zeigt jeder Host seine Bildschirme (nach der ersten Verbindung); Klick auf einen Bildschirm startet genau diesen. Im Stream-Fenster wechselt `Strg+Alt+1…9` den Monitor. **Noch nicht möglich:** mehrere Monitore gleichzeitig in mehreren Fenstern (Etappe 3).
 - **Neue Oberfläche:** Seitenleiste, bunter Cartoon-Stil, Startklar-Check mit Fortschrittsbalken, Tastenkombinationen unter „Einstellungen“, Einstellungen nach Themen gruppiert.

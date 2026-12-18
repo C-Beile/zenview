@@ -14,11 +14,8 @@ pub struct Renderer {
     pub dev: ID3D11Device,
     ctx: ID3D11DeviceContext,
     swap: IDXGISwapChain1,
-    vdev: ID3D11VideoDevice,
-    vctx: ID3D11VideoContext,
-    enumr: ID3D11VideoProcessorEnumerator,
-    proc: ID3D11VideoProcessor,
-    nv12: ID3D11Texture2D,
+    /// GPU-Farbkonvertierung; None, wenn dieses Gerät keinen Video-Prozessor hat (dann nur CPU-Weg).
+    vp: Option<VideoProc>,
     src_size: (u32, u32),
     win_size: (u32, u32),
     tearing: bool,
@@ -28,9 +25,30 @@ pub struct Renderer {
     err_logs: u32,
     announced: Option<Mode>,
     /// Größe der Textur, für die Prozessor und Zwischentextur gebaut wurden.
-    proc_size: (u32, u32),
     staging: Option<(ID3D11Texture2D, (u32, u32))>,
     cpu_buf: Vec<u8>,
+}
+
+struct VideoProc {
+    vdev: ID3D11VideoDevice,
+    vctx: ID3D11VideoContext,
+    enumr: ID3D11VideoProcessorEnumerator,
+    proc: ID3D11VideoProcessor,
+    nv12: ID3D11Texture2D,
+    /// Größe der Textur, für die Prozessor und Zwischentextur gebaut wurden.
+    size: (u32, u32),
+}
+
+impl VideoProc {
+    fn new(dev: &ID3D11Device, ctx: &ID3D11DeviceContext, size: (u32, u32)) -> Result<VideoProc> {
+        unsafe {
+            let vdev: ID3D11VideoDevice = dev.cast().context("Grafikgerät hat keinen Video-Prozessor (ID3D11VideoDevice)")?;
+            let vctx: ID3D11VideoContext = ctx.cast().context("Grafikkontext hat keinen Video-Prozessor (ID3D11VideoContext)")?;
+            let (enumr, proc) = Renderer::make_processor(&vdev, size)?;
+            let nv12 = Renderer::make_nv12(dev, size)?;
+            Ok(VideoProc { vdev, vctx, enumr, proc, nv12, size })
+        }
+    }
 }
 
 /// Anzeigewege, von schnell nach sicher. Bei Fehlern wird automatisch zum nächsten gewechselt.
@@ -132,23 +150,29 @@ impl Renderer {
             let swap = factory.CreateSwapChainForHwnd(&dev, hwnd, &desc, None, None).context("CreateSwapChainForHwnd")?;
             let _ = factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
 
-            let vdev: ID3D11VideoDevice = dev.cast()?;
-            let vctx: ID3D11VideoContext = ctx.cast()?;
-            let (enumr, proc) = Self::make_processor(&vdev, src)?;
-            let nv12 = Self::make_nv12(&dev, src)?;
-            // Diagnose: was kann der Video-Prozessor dieser GPU?
-            let fmt = |f: DXGI_FORMAT| enumr.CheckVideoProcessorFormat(f).unwrap_or(0);
-            log::info!(
-                "Anzeige: Video-Prozessor NV12-Eingang={} BGRA-Ausgang={} (Bit0=Eingang, Bit1=Ausgang)",
-                fmt(DXGI_FORMAT_NV12),
-                fmt(DXGI_FORMAT_B8G8R8A8_UNORM)
-            );
+            let vp = match VideoProc::new(&dev, &ctx, src) {
+                Ok(vp) => {
+                    // Diagnose: was kann der Video-Prozessor dieser GPU?
+                    let fmt = |f: DXGI_FORMAT| vp.enumr.CheckVideoProcessorFormat(f).unwrap_or(0);
+                    log::info!(
+                        "Anzeige: Video-Prozessor NV12-Eingang={} BGRA-Ausgang={} (Bit0=Eingang, Bit1=Ausgang)",
+                        fmt(DXGI_FORMAT_NV12),
+                        fmt(DXGI_FORMAT_B8G8R8A8_UNORM)
+                    );
+                    Some(vp)
+                }
+                Err(e) => {
+                    log::warn!("Anzeige: GPU-Konvertierung nicht verfügbar ({e:#}) – nutze den CPU-Weg");
+                    None
+                }
+            };
             let mode = match std::env::var("ZENVIEW_RENDER").as_deref() {
+                _ if vp.is_none() => Mode::Cpu,
                 Ok("cpu") => Mode::Cpu,
                 Ok("copy") => Mode::GpuCopy,
                 _ => Mode::GpuDirect,
             };
-            Ok(Renderer { dev, ctx, swap, vdev, vctx, enumr, proc, nv12, src_size: src, win_size: win, tearing, vsync, mode, fails: 0, err_logs: 0, announced: None, proc_size: src, staging: None, cpu_buf: Vec::new() })
+            Ok(Renderer { dev, ctx, swap, vp, src_size: src, win_size: win, tearing, vsync, mode, fails: 0, err_logs: 0, announced: None, staging: None, cpu_buf: Vec::new() })
         }
     }
 
@@ -239,6 +263,7 @@ impl Renderer {
                     }
                     last = Some(e);
                     let next = match self.mode {
+                        Mode::GpuDirect if self.vp.is_none() => Some(Mode::Cpu),
                         Mode::GpuDirect => Some(Mode::GpuCopy),
                         Mode::GpuCopy => Some(Mode::Cpu),
                         Mode::Cpu => None,
@@ -267,17 +292,21 @@ impl Renderer {
     }
 
     fn present_gpu(&mut self, frame: &Decoded, direct: bool) -> Result<()> {
+        let mut vp = self.vp.take().ok_or_else(|| anyhow!("Video-Prozessor nicht verfügbar"))?;
+        let r = self.gpu_blt(&mut vp, frame, direct);
+        self.vp = Some(vp);
+        r?;
+        self.present_swap()
+    }
+
+    fn gpu_blt(&mut self, vp: &mut VideoProc, frame: &Decoded, direct: bool) -> Result<()> {
         unsafe {
             let mut sdesc = D3D11_TEXTURE2D_DESC::default();
             frame.texture.GetDesc(&mut sdesc);
             // Prozessor und Zwischentextur passend zur tatsächlichen Texturgröße (kann z. B. 1088 statt 1080 hoch sein).
             let tex_size = (sdesc.Width, sdesc.Height);
-            if tex_size != self.proc_size {
-                let (e, p) = Self::make_processor(&self.vdev, tex_size).context("Video-Prozessor erstellen")?;
-                self.enumr = e;
-                self.proc = p;
-                self.nv12 = Self::make_nv12(&self.dev, tex_size).context("NV12-Zwischentextur erstellen")?;
-                self.proc_size = tex_size;
+            if tex_size != vp.size {
+                *vp = VideoProc::new(&self.dev, &self.ctx, tex_size).context("Video-Prozessor neu erstellen")?;
             }
             let src = (frame.width.min(tex_size.0), frame.height.min(tex_size.1));
             self.src_size = src;
@@ -285,8 +314,8 @@ impl Renderer {
             let (input_tex, slice): (&ID3D11Texture2D, u32) = if direct {
                 (&frame.texture, frame.subresource)
             } else {
-                self.ctx.CopySubresourceRegion(&self.nv12, 0, 0, 0, 0, &frame.texture, frame.subresource, None);
-                (&self.nv12, 0)
+                self.ctx.CopySubresourceRegion(&vp.nv12, 0, 0, 0, 0, &frame.texture, frame.subresource, None);
+                (&vp.nv12, 0)
             };
 
             let iv = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
@@ -295,8 +324,8 @@ impl Renderer {
                 Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: slice } },
             };
             let mut in_view = None;
-            self.vdev
-                .CreateVideoProcessorInputView(input_tex, &self.enumr, &iv, Some(&mut in_view))
+            vp.vdev
+                .CreateVideoProcessorInputView(input_tex, &vp.enumr, &iv, Some(&mut in_view))
                 .with_context(|| format!("Eingabe-Ansicht (Textur {}x{}, Bind=0x{:x}, Array={}, Slice={})", sdesc.Width, sdesc.Height, sdesc.BindFlags, sdesc.ArraySize, slice))?;
             let in_view = in_view.ok_or_else(|| anyhow!("Eingabe-Ansicht fehlt"))?;
 
@@ -306,7 +335,7 @@ impl Renderer {
                 Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
             };
             let mut out_view = None;
-            self.vdev.CreateVideoProcessorOutputView(&back, &self.enumr, &ov, Some(&mut out_view)).context("Ausgabe-Ansicht (Swapchain)")?;
+            vp.vdev.CreateVideoProcessorOutputView(&back, &vp.enumr, &ov, Some(&mut out_view)).context("Ausgabe-Ansicht (Swapchain)")?;
             let out_view = out_view.ok_or_else(|| anyhow!("Ausgabe-Ansicht fehlt"))?;
 
             // Hintergrund (Letterbox-Balken) schwarz.
@@ -319,12 +348,12 @@ impl Renderer {
             let dest = self.video_rect();
             let srcr = RECT { left: 0, top: 0, right: src.0 as i32, bottom: src.1 as i32 };
             let full = RECT { left: 0, top: 0, right: self.win_size.0 as i32, bottom: self.win_size.1 as i32 };
-            self.vctx.VideoProcessorSetStreamSourceRect(&self.proc, 0, true, Some(&srcr));
-            self.vctx.VideoProcessorSetStreamDestRect(&self.proc, 0, true, Some(&dest));
-            self.vctx.VideoProcessorSetOutputTargetRect(&self.proc, true, Some(&full));
-            if let Ok(v1) = self.vctx.cast::<ID3D11VideoContext1>() {
-                v1.VideoProcessorSetStreamColorSpace1(&self.proc, 0, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
-                v1.VideoProcessorSetOutputColorSpace1(&self.proc, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+            vp.vctx.VideoProcessorSetStreamSourceRect(&vp.proc, 0, true, Some(&srcr));
+            vp.vctx.VideoProcessorSetStreamDestRect(&vp.proc, 0, true, Some(&dest));
+            vp.vctx.VideoProcessorSetOutputTargetRect(&vp.proc, true, Some(&full));
+            if let Ok(v1) = vp.vctx.cast::<ID3D11VideoContext1>() {
+                v1.VideoProcessorSetStreamColorSpace1(&vp.proc, 0, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+                v1.VideoProcessorSetOutputColorSpace1(&vp.proc, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
             }
 
             let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
@@ -332,11 +361,11 @@ impl Renderer {
                 pInputSurface: std::mem::ManuallyDrop::new(Some(in_view)),
                 ..Default::default()
             };
-            let r = self.vctx.VideoProcessorBlt(&self.proc, &out_view, 0, std::slice::from_ref(&stream));
+            let r = vp.vctx.VideoProcessorBlt(&vp.proc, &out_view, 0, std::slice::from_ref(&stream));
             std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
             r.context("VideoProcessorBlt")?;
         }
-        self.present_swap()
+        Ok(())
     }
 
     /// Sicherer Rückfall: Bild auslesen, in Rust nach BGRA wandeln, skaliert direkt in den Swapchain-Buffer schreiben.
