@@ -192,11 +192,14 @@ pub struct HostSettings {
     pub mic_output: String,
     /// Kamera des Clients annehmen und als virtuelle Kamera bereitstellen (Windows 11, einmalige Installation).
     pub allow_camera: bool,
+    /// Gäste dürfen virtuelle Monitore anlegen: "aus", "fragen" (jedes Mal am Host bestätigen) oder "erlauben".
+    /// Wirkt nur, wenn der Treiber eingerichtet ist (einmalig, Administrator, optional).
+    pub vdisplay: String,
 }
 
 impl Default for HostSettings {
     fn default() -> Self {
-        HostSettings { allow_camera: true, allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
+        HostSettings { vdisplay: "fragen".into(), allow_camera: true, allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
     }
 }
 
@@ -215,6 +218,9 @@ impl HostSettings {
         self.max_bitrate_mbps = self.max_bitrate_mbps.clamp(1, 200);
         self.max_fps = self.max_fps.clamp(10, 144);
         self.fec_percent = self.fec_percent.min(50);
+        if !matches!(self.vdisplay.as_str(), "aus" | "fragen" | "erlauben") {
+            self.vdisplay = "fragen".into();
+        }
         if self.port < 1024 {
             self.port = crate::DEFAULT_PORT;
         }
@@ -235,7 +241,14 @@ impl HostSettings {
             "allow_audio" => self.allow_audio = parse_bool(v)?,
             "allow_mic" => self.allow_mic = parse_bool(v)?,
             "allow_camera" => self.allow_camera = parse_bool(v)?,
-            "mic_output" => self.mic_output = device_name(v),
+"mic_output" => self.mic_output = device_name(v),
+            "vdisplay" => {
+                let v = v.trim().to_lowercase();
+                if !matches!(v.as_str(), "aus" | "fragen" | "erlauben") {
+                    return Err(Error::Config("vdisplay: aus, fragen oder erlauben".into()));
+                }
+                self.vdisplay = v;
+            }
             "relay_url" => {
                 let v = v.trim();
                 let v = if v == "(Standard)" { "" } else { v };
@@ -262,6 +275,7 @@ impl HostSettings {
             Entry { key: "allow_audio", value: b(self.allow_audio), help: "Ton dieses PCs an den Client senden" },
             Entry { key: "allow_camera", value: b(self.allow_camera), help: "Kamera des Clients annehmen (erscheint als virtuelle Kamera „Zenview Kamera“; nur während einer Verbindung)" },
             Entry { key: "allow_mic", value: b(self.allow_mic), help: "Mikrofon des Clients annehmen (nur wenn der Client es einschaltet)" },
+            Entry { key: "vdisplay", value: self.vdisplay.clone(), help: "Gäste dürfen virtuelle Monitore anlegen: aus / fragen (jedes Mal am Host bestätigen) / erlauben. Braucht den einmalig eingerichteten Treiber" },
             Entry { key: "mic_output", value: if self.mic_output.is_empty() { "(Standard)".into() } else { self.mic_output.clone() }, help: "Ausgabegerät, das als Mikrofon dient (virtuelles Audiokabel, z. B. 'CABLE Input'); leer = automatisch suchen" },
             Entry { key: "link_enabled", value: b(self.link_enabled), help: "Zenview-Netz: Verbindungen über das Internet auch hinter CGNAT/Router ohne Portfreigabe (nutzt Relay-Server, die nur verschlüsselte Pakete sehen); wirkt nach Neustart" },
             Entry { key: "relay_url", value: if self.relay_url.is_empty() { "(Standard)".into() } else { self.relay_url.clone() }, help: "eigener Relay-Server (https://…) statt der Standard-Relays; leer lassen für Standard; nach Neustart" },

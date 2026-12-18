@@ -5723,6 +5723,7 @@ dependencies = [
  "zenview-audio",
  "zenview-cam",
  "zenview-proto",
+ "zenview-vdd",
 ]
 
 [[package]]

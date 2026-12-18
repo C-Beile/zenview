@@ -174,7 +174,7 @@ fn find_device(present_only: bool) -> Option<(DevSet, SP_DEVINFO_DATA)> {
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<String> {
-    let out = std::process::Command::new(cmd).args(args).output().with_context(|| format!("{cmd} konnte nicht gestartet werden"))?;
+    let out = std::process::Command::new(cmd).args(args).env_remove("PSModulePath").output().with_context(|| format!("{cmd} konnte nicht gestartet werden"))?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     if !out.status.success() {
         bail!("{cmd} {}: {}", args.join(" "), text.trim());

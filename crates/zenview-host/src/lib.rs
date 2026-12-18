@@ -8,3 +8,4 @@ pub mod input;
 pub mod nvenc;
 pub mod nvenc_sys;
 pub mod server;
+pub mod vdisplay;

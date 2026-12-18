@@ -38,12 +38,6 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
     let mut ai = 0;
     while let Ok(adapter) = unsafe { factory.EnumAdapters1(ai) } {
         ai += 1;
-        let adapter_name = unsafe { adapter.GetDesc1() }
-            .map(|d| {
-                let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
-                String::from_utf16_lossy(&d.Description[..end])
-            })
-            .unwrap_or_default();
         let mut oi = 0;
         while let Ok(output) = unsafe { adapter.EnumOutputs(oi) } {
             oi += 1;
@@ -61,6 +55,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
                     60
                 }
             };
+            let virt = zenview_vdd::is_virtual_display(&name);
             list.push(Monitor {
                 index: list.len() as u8,
                 name,
@@ -68,7 +63,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
                 output,
                 rect: desc.DesktopCoordinates,
                 refresh_hz: hz.max(1),
-                virt: crate::vdd::is_virtual_output(&name, &adapter_name),
+                virt,
             });
         }
     }

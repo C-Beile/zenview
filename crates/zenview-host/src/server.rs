@@ -7,7 +7,7 @@ use crate::input::Injector;
 use crate::nvenc::Encoder;
 use anyhow::{anyhow, Context, Result};
 use zenview_proto::control::*;
-use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_MIC};
+use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_MIC, FEATURE_VDISPLAY};
 use zenview_proto::media::{MediaCrypto, KIND_AUDIO, KIND_CAM, KIND_HELLO, KIND_MIC, KIND_VIDEO};
 use zenview_proto::session::*;
 use zenview_proto::access::AccessController;
@@ -299,6 +299,12 @@ impl Server {
                 }
             }
         }
+        match crate::vdisplay::offered(&st.vdisplay) {
+            Ok(()) => feats |= FEATURE_VDISPLAY,
+            // Nur erwähnen, wenn der Host es eingeschaltet hat, aber etwas fehlt – "aus" ist eine bewusste Wahl.
+            Err(why) if st.vdisplay != "aus" => notes.push(why),
+            Err(_) => {}
+        }
         let welcome = Welcome {
             host_name: self.access.host_name(),
             monitors: monitors
@@ -441,6 +447,22 @@ impl Server {
                 Ok(ClientMsg::Ping(t)) => {
                     last_msg = Instant::now();
                     tx.lock().unwrap().send(&HostMsg::Pong(t))?;
+                }
+                Ok(ClientMsg::VdisplayAdd { width, height, hz }) => {
+                    last_msg = Instant::now();
+                    if feats & FEATURE_VDISPLAY != 0 {
+                        crate::vdisplay::spawn(self.cfg.settings.vdisplay.clone(), peer_name.clone(), crate::vdisplay::Req::Add(zenview_vdd::Mode { width, height, hz }), self.access.clone(), tx.clone());
+                    } else {
+                        tx.lock().unwrap().send(&HostMsg::VdisplayResult { ok: false, note: "Der Host bietet keine virtuellen Monitore an".into() })?;
+                    }
+                }
+                Ok(ClientMsg::VdisplayRemove) => {
+                    last_msg = Instant::now();
+                    if feats & FEATURE_VDISPLAY != 0 {
+                        crate::vdisplay::spawn(self.cfg.settings.vdisplay.clone(), peer_name.clone(), crate::vdisplay::Req::Remove, self.access.clone(), tx.clone());
+                    } else {
+                        tx.lock().unwrap().send(&HostMsg::VdisplayResult { ok: false, note: "Der Host bietet keine virtuellen Monitore an".into() })?;
+                    }
                 }
                 Ok(ClientMsg::Bye) => break Ok(()),
                 Ok(ClientMsg::Hello(_)) => {}
