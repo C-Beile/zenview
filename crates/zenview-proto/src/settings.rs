@@ -67,6 +67,9 @@ pub struct ClientSettings {
     pub fullscreen: bool,
     /// Maus beim Verbinden sofort fangen (Immersive-/Spielmodus).
     pub capture_mouse_on_connect: bool,
+    /// Immersiv: Maus bleibt im Fenster gefangen (wechselt nur per Übergabe zwischen Monitor-Fenstern)
+    /// und Windows-Taste, Alt+Tab, Alt+Esc, Strg+Esc, Alt+F4 gehen an den Host statt an diesen PC.
+    pub immersive: bool,
     /// Latenz-/FPS-Anzeige in der Titelzeile.
     pub show_stats: bool,
     /// Ton des Hosts hier abspielen.
@@ -87,7 +90,7 @@ pub struct ClientSettings {
 
 impl Default for ClientSettings {
     fn default() -> Self {
-        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, show_stats: true, audio: true, volume: 100, mic: false, mic_device: String::new(), audio_device: String::new(), camera: false, camera_device: String::new() }
+        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, immersive: false, show_stats: true, audio: true, volume: 100, mic: false, mic_device: String::new(), audio_device: String::new(), camera: false, camera_device: String::new() }
     }
 }
 
@@ -122,6 +125,7 @@ impl ClientSettings {
             "vsync" => self.vsync = parse_bool(v)?,
             "fullscreen" => self.fullscreen = parse_bool(v)?,
             "capture_mouse_on_connect" => self.capture_mouse_on_connect = parse_bool(v)?,
+            "immersive" => self.immersive = parse_bool(v)?,
             "show_stats" => self.show_stats = parse_bool(v)?,
             "audio" => self.audio = parse_bool(v)?,
             "volume" => self.volume = parse_num(v, 0, 100)?,
@@ -146,6 +150,7 @@ impl ClientSettings {
             Entry { key: "vsync", value: b(self.vsync), help: "VSync am Client: ruhiges Bild, aber etwas mehr Latenz. Aus = Tearing erlaubt (niedrigste Latenz)" },
             Entry { key: "fullscreen", value: b(self.fullscreen), help: "im Vollbild starten" },
             Entry { key: "capture_mouse_on_connect", value: b(self.capture_mouse_on_connect), help: "Maus beim Verbinden fangen (Spielmodus, relative Bewegung)" },
+            Entry { key: "immersive", value: b(self.immersive), help: "Immersiv: Maus bleibt gefangen, Windows-Taste/Alt+Tab/Alt+F4 wirken am Host statt an diesem PC. Verlassen: Strg+Alt+I oder Strg+Alt+M" },
             Entry { key: "show_stats", value: b(self.show_stats), help: "Latenz/FPS/Bitrate in der Titelzeile anzeigen" },
             Entry { key: "audio", value: b(self.audio), help: "Ton des Host-PCs hier abspielen" },
             Entry { key: "volume", value: self.volume.to_string(), help: "Lautstärke des Host-Tons (0..100)" },

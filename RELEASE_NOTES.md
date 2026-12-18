@@ -1,22 +1,24 @@
-## Zenview v0.1.13 – Testversion
+## Zenview v0.1.14 – Testversion
 
-**Bitte beide PCs auf v0.1.13 bringen.** Das Protokoll ist unverändert (Version 4).
+**Bitte beide PCs auf v0.1.14 bringen.** Das Protokoll ist unverändert (Version 4).
 
-**Behoben / geändert**
-- **Tray-Symbol öffnet kein zweites Fenster mehr:** Ist die Oberfläche schon offen (auch minimiert), wird sie nur nach vorn geholt. Dasselbe gilt, wenn du `zenview.exe` ein zweites Mal startest.
-- **Akzentfarbe frei wählbar** (Optionen → Aussehen): fertige Farben oder eine beliebige eigene. Die dunklen Flächen nehmen den Farbton an, zu dunkle/zu helle Farben werden automatisch lesbar gemacht. Gilt für die Oberfläche, das Stream-Dashboard, die Start-Animation und die Host-Leiste (Stream-Fenster übernehmen sie beim nächsten Öffnen).
-- **Tab „Hosten“ aufgeräumt:** Oben eine Schnellleiste, die beim Scrollen sichtbar bleibt: **＋ Einladung erstellen**, **Einladung kopieren**, **Freunde & Geräte**. Einladung und Freunde & Geräte stehen jetzt direkt unter dem Status, nicht mehr weit unten. Den „Kopieren“-Knopf bei der Zenview-Netz-Adresse gibt es nicht mehr (die Adresse steht in der Einladung).
-- Neu: Hilfeartikel zu Farbe und Einladung.
-- Der Hinweis im Stream-Dashboard „Treiber ist am Host nicht eingerichtet“ nennt jetzt den richtigen Ort: **am Host unter Optionen → Virtuelle Monitore → „Jetzt einrichten“** (vorher stand dort noch „unter Hosten“).
+**Neu: Immersiv-Modus** (wie bei Parsec)
+- **Maus bleibt gefangen:** Sie kommt aus dem Stream-Fenster nicht mehr heraus. Mehrere Monitor-Fenster funktionieren weiter: Fährst du am Host über die Kante in den nächsten Monitor, übernimmt dessen Fenster die Maus (auch ein noch nicht geöffnetes wird automatisch geöffnet). Verlierst du den Fokus und kommst zurück, wird die Maus automatisch wieder gefangen.
+- **Windows-Taste geht an den Host:** Drückst du als Gast die Windows-Taste, öffnet sich das Startmenü am **Host**, nicht an deinem PC. Dasselbe gilt für **Alt+Tab, Alt+Esc, Strg+Esc und Alt+F4**. Dafür läuft ein Tastatur-Hook – nur solange das Stream-Fenster den Fokus hat, Immersiv an ist und du „Steuern“ (nicht „Zusehen“) gewählt hast; ohne Admin-Rechte.
+- **Einstellen:** Optionen → Stream → „Tastatur & Maus“ → *Immersiv*, oder im Stream-Dashboard die neue Kachel **Immersiv** (zweite Reihe, neben „Steuern“), oder **Strg+Alt+I**. Auch über `zenview-client settings set immersive an` und `--immersive`.
+- **Notausgang:** Strg+Alt+I oder Strg+Alt+M schaltet Immersiv aus und gibt die Maus frei; Strg+Alt+D öffnet das Dashboard (die Maus wird dabei freigegeben und beim Zuklappen wieder gefangen); Strg+Alt+Q trennt.
+- **Grenzen (Windows lässt das nicht zu):** Strg+Alt+Entf und Win+L lassen sich nicht an den Host durchreichen.
 
-- **Wichtige Korrektur zu v0.1.11/v0.1.12:** Die Einrichtung der virtuellen Monitore (Treiber) und das Anlegen/Entfernen waren in den veröffentlichten Versionen **nicht mit dem Programm verbunden** – unter Optionen → Einrichtung stand nur die Kamera, „Jetzt einrichten“ fehlte. Das ist ein Fehler von mir (die Verbindung war nicht eingecheckt, die CI hat es nicht bemerkt). Jetzt ist sie drin, und der Windows-Smoke-Test prüft, dass `vdisplay`, `camera`, `audio` und `accent` im Zustand vorhanden sind.
-- **Virtuelle Kamera flackerte:** Der Leser der Austauschdatei gab auf, wenn der Schreiber gerade ein Bild schrieb, und zeigte dann kurz „Kein Signal“. Er wartet jetzt geduldig und behält bei einem misslungenen Versuch das letzte vollständige Bild; „Kein Signal“ erscheint nur noch, wenn wirklich kein frisches Bild kommt. Als Test läuft ein Schreiber parallel zum Leser (kein Aufblitzen, keine zerrissenen Bilder). Ob das Flackern auf deinem PC damit weg ist, kann ich nicht sehen – bitte probieren.
+**Neu: Virtuelle Monitore – Oberfläche überarbeitet** (Optionen → Virtuelle Monitore)
+- Jeder angelegte Monitor steht als **eigene Karte** (Nummer, Auflösung, Hz, Windows-Name) in einer Liste – mit **eigenem „Entfernen“-Knopf** (erster Klick macht ihn „scharf“, zweiter entfernt; nichts wird aus Versehen gelöscht). Du kannst jetzt jeden beliebigen Monitor entfernen, nicht mehr nur den letzten. Die übrigen behalten ihre Auflösung.
+- Klar getrennt davon: **„Neuen virtuellen Monitor anlegen“** mit Auswahl der Auflösung. **Standard ist jetzt 1920×1080 bei 60 Hz** (auch beim „＋ Virtuell“ im Stream-Dashboard; vorher wurde die Größe des gestreamten Monitors genommen).
+- Gäste können weiterhin nur den zuletzt angelegten entfernen (und der Host bestätigt je nach Einstellung).
 
 **Getestet**
-- Farbrechnung in Rust und Web-Oberfläche liefert dieselben Werte (Test), Oberfläche im Browser mit Screenshots geprüft (Farbwechsel, Schnellleiste).
-- Fenstersuche für den Tray-Fokus: Erkennungslogik getestet, Kompilieren in der Windows-CI.
+- Entscheidungslogik des Immersiv-Tastenfilters (welche Tasten abgefangen werden, auch beim Loslassen in anderer Reihenfolge, Auto-Repeat) in Unit-Tests; Dashboard-Kachel, Einstellung `immersive` und Neuordnung der Auflösungen beim Entfernen eines mittleren Monitors in Tests; alles kompiliert für Windows in der CI; Oberfläche im Browser mit Screenshots geprüft.
 
 **NICHT getestet / bekannt**
-- Das Nach-vorn-Holen des Fensters (Windows kann den Fokuswechsel im Einzelfall verweigern; dann blinkt es in der Taskleiste) und das sichtbare Tray-Symbol auf einem echten Desktop.
-- Weiterhin ungeprüft auf echter Hardware: 2-Monitor-Streaming, Monitorwechsel, virtuelle Monitore mit Grafikkarte, Geräteauswahl mit echten Geräten. Webcam bleibt experimentell.
+- **Der Tastatur-Hook selbst (Windows-Taste → Host) und das Fangen der Maus im Immersiv-Modus konnten hier nicht auf einem echten Desktop ausprobiert werden** (die CI hat keinen Bildschirm und keine Tastatur). Bitte testen: Immersiv an, Windows-Taste drücken – das Startmenü sollte am Host aufgehen. Falls nicht, bitte `zenview.log` schicken (bei Hook-Problemen steht dort „Immersiv: Tastatur-Hook nicht möglich“).
+- Das Entfernen eines **mittleren** virtuellen Monitors hängt vom Treiber ab, der nur eine Anzahl kennt; Zenview stellt danach die Auflösungen der übrigen wieder her. Auf einer echten Grafikkarte noch nicht ausprobiert (die CI hat es für „letzten entfernen“ bewiesen).
+- Weiterhin ungeprüft auf echter Hardware: Kamera-Flackern (Fix aus 0.1.13), Geräteauswahl mit echten Geräten. Webcam bleibt experimentell.
 - Nicht gebaut: Verbinden vor der Windows-Anmeldung, eigener Audiotreiber, Encoder für AMD/Intel/CPU.

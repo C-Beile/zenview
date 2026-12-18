@@ -135,7 +135,7 @@ Beide Seiten brauchen nur `zenview.exe` aus der ZIP (CI-Artefakt `Zenview-portab
 2. **Client:** `zenview.exe` starten → **Verbinden** → Adresse + PIN → **Koppeln**. Am Host in der gelben Leiste **Zulassen**.
 3. **Client:** beim Host auf **Verbinden** klicken → Stream-Fenster öffnet sich.
 4. Prüfen: Bild erscheint; Banner „… ist mit diesem PC verbunden“ am Host; Maus/Tastatur steuern den Host;
-   Titelzeile zeigt fps, Mbit/s und Latenzanteile. `Strg+Alt+M` fängt die Maus (Spielmodus),
+   Titelzeile zeigt fps, Mbit/s und Latenzanteile. `Strg+Alt+M` fängt die Maus (Spielmodus), `Strg+Alt+I` schaltet **Immersiv** ein (Windows-Taste, Alt+Tab usw. gehen an den Host),
    `Strg+Alt+F` Vollbild, `Strg+Alt+D` Dashboard (oder Kapsel anklicken), `Strg+Alt+S` Ton stumm, `Strg+Alt+K` Mikrofon, `Strg+Alt+1…9` weiteren Monitor öffnen, `Strg+Alt+Q` trennen. „Trennen“ im Banner oder in der Oberfläche beendet die Sitzung.
 5. Sicherheit prüfen: ein zweites Gerät ohne Einladung darf nicht verbinden; „Sperren“ wirft das Gerät sofort raus.
 6. Optional Gamepad: ViGEmBus am Host installiert (einmalig, Admin) und Controller am Client.

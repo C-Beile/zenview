@@ -57,7 +57,17 @@ function renderSetup(){
 
 /* Virtuelle Monitore anlegen/entfernen (nur, wenn der Treiber eingerichtet ist) */
 function modeOptions(V){
-  return V.presets.map((m,i)=>`<option value="${i}">${m.width}×${m.height} · ${m.hz} Hz</option>`).join("")+`<option value="custom">Eigene …</option>`;
+  const d=V.default||{width:1920,height:1080,hz:60};
+  return V.presets.map((m,i)=>`<option value="${i}" ${m.width===d.width&&m.height===d.height&&m.hz===d.hz?"selected":""}>${m.width}×${m.height} · ${m.hz} Hz${m.width===d.width&&m.height===d.height&&m.hz===d.hz?" (Standard)":""}</option>`).join("")+`<option value="custom">Eigene Auflösung …</option>`;
+}
+let VD_ARMED=-1,VD_TIMER=0;
+function vdCard(d,V){
+  const res=d.width?`${d.width}×${d.height} · ${d.hz} Hz`:"Auflösung unbekannt";
+  return `<div class="vdcard">
+    <div class="vdscr"><span>${d.index+1}</span></div>
+    <div class="grow"><b>Virtueller Monitor ${d.index+1}</b><div class="small muted">${res} · Windows: ${esc(d.name||"?")}</div></div>
+    <button class="btn danger" data-rm="${d.index}" title="Diesen virtuellen Monitor entfernen">Entfernen</button>
+  </div>`;
 }
 function renderVirtual(){
   const V=S.vdisplay,box=$("#vd-box");
@@ -73,17 +83,23 @@ function renderVirtual(){
     return;
   }
   const mode=V.guests;
-  box.html=`<h3>Virtuellen Monitor anlegen</h3>
-    <div class="row">
+  const list=(V.displays||[]).slice();
+  const full=V.count>=V.max;
+  box.html=`<h3>Angelegte virtuelle Monitore · ${V.count} von ${V.max}</h3>
+    <div class="vdlist">${list.length?list.map(d=>vdCard(d,V)).join(""):'<div class="small muted">Noch keiner angelegt. Lege unten einen an – er erscheint sofort in Windows und im Stream.</div>'}</div>
+    <h3>Neuen virtuellen Monitor anlegen</h3>
+    <div class="vdnew">
+      <label class="small muted" for="vd-mode">Auflösung</label>
       <select id="vd-mode">${modeOptions(V)}</select>
       <span id="vd-custom" class="row" style="display:none;gap:6px"><input type="number" id="vd-w" value="1920" min="640" max="7680" step="2" style="width:84px"> × <input type="number" id="vd-h" value="1080" min="480" max="4320" step="2" style="width:84px"> <input type="number" id="vd-hz" value="60" min="24" max="240" style="width:70px"> Hz</span>
-      <button class="btn" id="vd-add" ${V.count>=V.max?"disabled":""}>Anlegen</button>
-      <button class="btn sec" id="vd-rm" ${V.count===0?"disabled":""}>Letzten entfernen</button>
-      <span class="small muted">${V.count} von ${V.max} angelegt</span>
+      <button class="btn" id="vd-add" ${full?"disabled":""}>＋ Monitor anlegen</button>
+      ${full?`<span class="small muted">Mehr als ${V.max} sind nicht vorgesehen – erst einen entfernen.</span>`:""}
     </div>
-    <div class="row" style="margin-top:12px"><span>Gäste dürfen virtuelle Monitore anlegen:</span>
+    <h3>Gäste</h3>
+    <div class="row"><span>Gäste dürfen virtuelle Monitore anlegen:</span>
       <select id="vd-guests"><option value="aus" ${mode==="aus"?"selected":""}>Nein</option><option value="fragen" ${mode==="fragen"?"selected":""}>Ja, ich bestätige jedes Mal</option><option value="erlauben" ${mode==="erlauben"?"selected":""}>Ja, ohne Nachfrage</option></select></div>
-    <div class="small muted" style="margin-top:8px"><button class="btn sec small" id="vd-uninstall">Treiber entfernen</button></div>
+    <div class="small muted" style="margin-top:8px">Gäste können nur den zuletzt angelegten Monitor entfernen; einzelne wählst du hier aus.</div>
+    <div class="small muted" style="margin-top:12px"><button class="btn sec small" id="vd-uninstall">Treiber entfernen</button></div>
     <div class="small muted" style="margin-top:8px">Hinweis: Damit ein virtueller Monitor gestreamt werden kann, muss er an deiner Grafikkarte hängen; Zenview nutzt dafür die Standard-Einstellung des Treibers.</div>`;
   const sel=$("#vd-mode");
   sel.onchange=()=>$("#vd-custom").style.display=sel.value==="custom"?"flex":"none";
@@ -95,7 +111,22 @@ function renderVirtual(){
     const r=await act("vdisplay/add",m);
     if(r)toast("Virtueller Monitor angelegt ✔");
   };
-  $("#vd-rm").onclick=async e=>{e.target.disabled=true;const r=await act("vdisplay/remove",{});if(r)toast("Virtueller Monitor entfernt")};
+  /* Entfernen: erster Klick „scharf“, zweiter Klick löscht – so wird nie der falsche Monitor aus Versehen entfernt. */
+  box.querySelectorAll("[data-rm]").forEach(btn=>btn.onclick=async()=>{
+    const i=+btn.dataset.rm;
+    if(VD_ARMED!==i){
+      VD_ARMED=i;clearTimeout(VD_TIMER);
+      box.querySelectorAll("[data-rm]").forEach(x=>{x.textContent="Entfernen";x.classList.remove("armed")});
+      btn.textContent=`Monitor ${i+1} wirklich entfernen?`;btn.classList.add("armed");
+      VD_TIMER=setTimeout(()=>{VD_ARMED=-1;btn.textContent="Entfernen";btn.classList.remove("armed")},3500);
+      return;
+    }
+    VD_ARMED=-1;clearTimeout(VD_TIMER);
+    box.querySelectorAll("button").forEach(x=>x.disabled=true);
+    btn.textContent="Entferne …";
+    const r=await act("vdisplay/remove",{monitor:i});
+    if(r)toast(`Virtueller Monitor ${i+1} entfernt`);
+  });
   $("#vd-uninstall").onclick=e=>runSetup(["vdisplay"],false,e.target);
   $("#vd-guests").onchange=e=>act("settings/host",{key:"vdisplay",value:e.target.value},"Gespeichert ✔");
 }

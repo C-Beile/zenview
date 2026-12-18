@@ -16,6 +16,8 @@ use zenview_vdd::Mode;
 pub enum Req {
     Add(Mode),
     Remove,
+    /// Nur vom Besitzer in der Oberfläche: den n-ten virtuellen Monitor (0 = erster) entfernen.
+    RemoveAt(usize),
 }
 
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -44,7 +46,7 @@ fn ask(peer: &str, req: Req) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::*;
     let text = match req {
         Req::Add(m) => format!("„{peer}“ möchte auf diesem PC einen virtuellen Monitor anlegen ({m}).\n\nErlauben?"),
-        Req::Remove => format!("„{peer}“ möchte den zuletzt angelegten virtuellen Monitor entfernen.\n\nErlauben?"),
+        Req::Remove | Req::RemoveAt(_) => format!("„{peer}“ möchte den zuletzt angelegten virtuellen Monitor entfernen.\n\nErlauben?"),
     };
     let w: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let t: Vec<u16> = "Zenview – virtueller Monitor".encode_utf16().chain(std::iter::once(0)).collect();
@@ -59,7 +61,7 @@ fn run(setting: &str, peer: &str, req: Req, access: &AccessController) -> Result
     }
     match req {
         Req::Add(m) => access.event(format!("{peer} legt einen virtuellen Monitor an ({m})")),
-        Req::Remove => access.event(format!("{peer} entfernt einen virtuellen Monitor")),
+        Req::Remove | Req::RemoveAt(_) => access.event(format!("{peer} entfernt einen virtuellen Monitor")),
     }
     change(req)
 }
@@ -71,10 +73,17 @@ pub fn add_local(m: Mode) -> Result<(), String> {
     change(Req::Add(m))
 }
 
-/// Entfernt den zuletzt angelegten virtuellen Monitor (Besitzer, ohne Nachfrage).
-pub fn remove_local() -> Result<(), String> {
+/// Entfernt einen virtuellen Monitor (Besitzer, ohne Nachfrage): `Some(n)` = der n-te, `None` = der zuletzt angelegte.
+pub fn remove_local(index: Option<usize>) -> Result<(), String> {
     require_ready()?;
-    change(Req::Remove)
+    change(index.map(Req::RemoveAt).unwrap_or(Req::Remove))
+}
+
+/// Welche Auflösung soll nach dem Entfernen von `removed` auf welchem der übrigen Monitore liegen?
+/// Der Treiber kennt nur eine Anzahl und entfernt immer den letzten; die übrigen rücken auf.
+/// Deshalb merken wir uns die Modi und stellen sie anschließend den neuen Plätzen zu.
+pub fn modes_after_removal(modes: &[Option<Mode>], removed: usize) -> Vec<Option<Mode>> {
+    modes.iter().enumerate().filter(|(i, _)| *i != removed).map(|(_, m)| *m).collect()
 }
 
 fn require_ready() -> Result<(), String> {
@@ -106,12 +115,35 @@ fn change(req: Req) -> Result<(), String> {
                 }
             }
         }
-        Req::Remove => {
+        Req::Remove | Req::RemoveAt(_) => {
             if have.is_empty() {
                 return Err("Es gibt keinen virtuellen Monitor zum Entfernen".into());
             }
+            let idx = match req {
+                Req::RemoveAt(i) => i,
+                _ => have.len() - 1,
+            };
+            if idx >= have.len() {
+                return Err(format!("Virtueller Monitor {} gibt es nicht", idx + 1));
+            }
+            let before: Vec<Option<Mode>> = zenview_vdd::virtual_display_modes().into_iter().map(|(_, m)| m.map(|m| Mode { width: m.width, height: m.height, hz: m.hz })).collect();
             zenview_vdd::apply(have.len() as u8 - 1, &modes).map_err(|e| format!("{e:#}"))?;
             zenview_vdd::wait_for_count(have.len() - 1, std::time::Duration::from_secs(15));
+            if idx + 1 != have.len() {
+                // Ein mittlerer Monitor wurde gewählt: der Treiber hat den letzten entfernt, die übrigen Plätze
+                // bekommen jetzt die Auflösungen, die die verbleibenden Monitore vorher hatten.
+                let want = modes_after_removal(&before, idx);
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                for ((name, cur), want) in zenview_vdd::virtual_display_modes().into_iter().zip(want) {
+                    if let Some(w) = want {
+                        if cur != Some(w) {
+                            if let Err(e) = zenview_vdd::set_mode(&name, w) {
+                                log::warn!("virtueller Monitor {name}: Modus {w} nicht wiederhergestellt: {e:#}");
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     std::thread::sleep(std::time::Duration::from_millis(700)); // Windows ordnet die Monitore neu an
@@ -137,4 +169,22 @@ pub fn spawn(setting: String, peer: String, req: Req, access: Arc<AccessControll
         };
         let _ = t.send(&HostMsg::VdisplayResult { ok, note });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(w: u32) -> Option<Mode> {
+        Some(Mode { width: w, height: 1080, hz: 60 })
+    }
+
+    #[test]
+    fn remaining_monitors_keep_their_resolutions() {
+        let before = [m(1280), m(1920), m(2560)];
+        assert_eq!(modes_after_removal(&before, 0), vec![m(1920), m(2560)]);
+        assert_eq!(modes_after_removal(&before, 1), vec![m(1280), m(2560)]);
+        assert_eq!(modes_after_removal(&before, 2), vec![m(1280), m(1920)]);
+        assert_eq!(modes_after_removal(&before[..1], 0), Vec::<Option<Mode>>::new());
+    }
 }

@@ -121,6 +121,22 @@ pub fn set_mode(device_name: &str, m: Mode) -> Result<()> {
     Ok(())
 }
 
+/// Aktuelle Auflösung/Bildrate eines Monitors (Windows-Anzeigename), falls lesbar.
+pub fn current_mode(device_name: &str) -> Option<Mode> {
+    let name = wide(device_name);
+    let mut dm = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+    if unsafe { EnumDisplaySettingsW(PCWSTR(name.as_ptr()), ENUM_CURRENT_SETTINGS, &mut dm) }.as_bool() && dm.dmPelsWidth > 0 {
+        Some(Mode { width: dm.dmPelsWidth, height: dm.dmPelsHeight, hz: dm.dmDisplayFrequency.max(1) })
+    } else {
+        None
+    }
+}
+
+/// Alle virtuellen Monitore mit ihrem Anzeigenamen und der aktuellen Auflösung, in Treiber-Reihenfolge.
+pub fn virtual_display_modes() -> Vec<(String, Option<Mode>)> {
+    virtual_displays().into_iter().map(|n| { let m = current_mode(&n); (n, m) }).collect()
+}
+
 /// Wartet, bis genau `n` virtuelle Monitore sichtbar sind (nach `apply`).
 pub fn wait_for_count(n: usize, timeout: std::time::Duration) -> bool {
     let start = std::time::Instant::now();

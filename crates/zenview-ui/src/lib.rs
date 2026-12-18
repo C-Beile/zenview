@@ -76,7 +76,9 @@ pub trait Backend: Send + Sync + 'static {
         let _ = (width, height, hz);
         Err("Virtuelle Monitore gibt es nur unter Windows.".into())
     }
-    fn vdisplay_remove(&self) -> Result<(), String> {
+    /// Entfernt einen virtuellen Monitor: `Some(n)` = der n-te (0 = erster der Liste in `vdisplay_info.displays`), `None` = der zuletzt angelegte.
+    fn vdisplay_remove(&self, index: Option<usize>) -> Result<(), String> {
+        let _ = index;
         Err("Virtuelle Monitore gibt es nur unter Windows.".into())
     }
     /// Einmalige Einrichtung (Administrator-Abfrage) bzw. Entfernen der Zusatzkomponenten `"camera"` / `"vdisplay"`.
@@ -422,7 +424,7 @@ impl Ui {
                 Ok(json!({ "accent": zenview_proto::theme::hex(c) }))
             }
             (true, "/api/vdisplay/remove") => {
-                self.backend.vdisplay_remove()?;
+                self.backend.vdisplay_remove(b.monitor.map(|m| m as usize))?;
                 Ok(json!({}))
             }
             (true, "/api/quit") => {

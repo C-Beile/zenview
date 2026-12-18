@@ -24,7 +24,8 @@ Legende: ✅ eingebaut und wirksam · 🟡 teilweise · ⏳ geplant (Etappe) · 
 | VSync | `vsync` | ✅ |
 | Overlay / Statistik | Titelzeile (`show_stats`): fps, Mbit/s, Host-/Netz-/Client-Latenz, verlorene Frames | 🟡 echtes Overlay im Bild ⏳ E6 |
 | Vollbild | `fullscreen`, Strg+Alt+F | ✅ |
-| Immersive Mode (Maus fangen) | `capture_mouse_on_connect`, Strg+Alt+M | 🟡 Mausfang ✅; Tastenkürzel wie Alt+Tab an den Host durchreichen ⏳ E6 (per Tastatur-Hook, ohne Admin möglich) |
+| Immersive Mode (Maus fangen) | `capture_mouse_on_connect`, Strg+Alt+M | ✅ Mausfang |
+| **Immersiv** (Maus gefangen, Windows-Taste/Alt+Tab/Alt+Esc/Strg+Esc/Alt+F4 → Host) | `immersive`, Dashboard-Kachel, Strg+Alt+I | 🟡 Logik getestet, Windows-Taste am echten Desktop noch ungeprüft (Tastatur-Hook, ohne Admin). Nicht möglich: Strg+Alt+Entf, Win+L |
 | Detach Mouse | Strg+Alt+M (lösen) | ✅ |
 | Monitorauswahl | `monitor` | ✅ ein Monitor; mehrere Fenster ⏳ E3 |
 | Decoder wählen (Hardware/Software) | immer Hardware (Media Foundation) | 🟡 Software-Fallback ❌ |

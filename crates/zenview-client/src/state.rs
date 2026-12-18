@@ -49,6 +49,8 @@ pub struct Shared {
     pub cam_fps: AtomicU32,
     /// Tastatur/Maus/Gamepad an den Host senden (aus = nur zuschauen).
     pub input_on: AtomicBool,
+    /// Immersiv-Modus (Maus gefangen, Windows-Taste zum Host)
+    pub immersive: AtomicBool,
     pub sock: Mutex<Option<UdpSocket>>,
     /// Hinweis des Hosts, warum eine Funktion fehlt.
     pub note: String,
@@ -86,6 +88,7 @@ impl Shared {
             cam_error: Mutex::new(String::new()),
             cam_fps: AtomicU32::new(0),
             input_on: AtomicBool::new(true),
+            immersive: AtomicBool::new(false),
             sock: Mutex::new(None),
             note,
             host_name,

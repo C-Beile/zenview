@@ -16,6 +16,10 @@ use zenview_proto::access::{AccessController, ApprovalMode};
 use zenview_proto::settings::HostSettings;
 use zenview_proto::store::{config_dir, Store};
 
+/// Zwischenspeicher für die Treiber-Abfrage der Oberfläche (sie fragt jede Sekunde).
+#[cfg(windows)]
+static VDISPLAY_CACHE: Mutex<Option<(std::time::Instant, serde_json::Value)>> = Mutex::new(None);
+
 #[derive(Serialize, Deserialize)]
 struct UiInfo {
     port: u16,
@@ -201,8 +205,7 @@ impl zenview_ui::Backend for AppBackend {
     fn vdisplay_info(&self) -> serde_json::Value {
         #[cfg(windows)]
         {
-            static CACHE: Mutex<Option<(std::time::Instant, serde_json::Value)>> = Mutex::new(None);
-            let mut c = CACHE.lock().unwrap();
+            let mut c = VDISPLAY_CACHE.lock().unwrap();
             if let Some((t, v)) = c.as_ref() {
                 if t.elapsed() < std::time::Duration::from_secs(2) {
                     return v.clone();
@@ -217,9 +220,15 @@ impl zenview_ui::Backend for AppBackend {
                 Status::Unsupported => ("unsupported", "Gibt es nur unter Windows.".to_string()),
             };
             let guests = zenview_proto::settings::HostSettings::load().unwrap_or_default().vdisplay;
+            let displays = if matches!(zenview_vdd::status(), Status::Ready | Status::NotResponding) { zenview_vdd::virtual_display_modes() } else { Vec::new() };
             let v = serde_json::json!({
                 "state": state, "text": text, "bundled": zenview_vdd::bundle_dir().is_some(),
-                "count": zenview_vdd::virtual_displays().len(), "max": zenview_vdd::MAX_VIRTUAL,
+                "count": displays.len(), "max": zenview_vdd::MAX_VIRTUAL,
+                "displays": displays.iter().enumerate().map(|(i, (name, m))| serde_json::json!({
+                    "index": i, "name": name.trim_start_matches(r"\\.\"),
+                    "width": m.map(|m| m.width), "height": m.map(|m| m.height), "hz": m.map(|m| m.hz),
+                })).collect::<Vec<_>>(),
+                "default": { "width": 1920, "height": 1080, "hz": 60 },
                 "presets": zenview_vdd::PRESETS.iter().map(|m| serde_json::json!({ "width": m.width, "height": m.height, "hz": m.hz })).collect::<Vec<_>>(),
                 "guests": guests,
             });
@@ -233,6 +242,7 @@ impl zenview_ui::Backend for AppBackend {
         #[cfg(windows)]
         {
             let r = zenview_host::vdisplay::add_local(zenview_vdd::Mode { width, height, hz });
+            *VDISPLAY_CACHE.lock().unwrap() = None;
             self.monitor_cache.lock().unwrap().0 = std::time::Instant::now() - std::time::Duration::from_secs(60);
             r
         }
@@ -242,15 +252,19 @@ impl zenview_ui::Backend for AppBackend {
             Err("Virtuelle Monitore gibt es nur unter Windows.".into())
         }
     }
-    fn vdisplay_remove(&self) -> Result<(), String> {
+    fn vdisplay_remove(&self, index: Option<usize>) -> Result<(), String> {
         #[cfg(windows)]
         {
-            let r = zenview_host::vdisplay::remove_local();
+            let r = zenview_host::vdisplay::remove_local(index);
+            *VDISPLAY_CACHE.lock().unwrap() = None;
             self.monitor_cache.lock().unwrap().0 = std::time::Instant::now() - std::time::Duration::from_secs(60);
             r
         }
         #[cfg(not(windows))]
-        Err("Virtuelle Monitore gibt es nur unter Windows.".into())
+        {
+            let _ = index;
+            Err("Virtuelle Monitore gibt es nur unter Windows.".into())
+        }
     }
     fn admin_setup(&self, components: &[String], install: bool) -> Result<(), String> {
         #[cfg(windows)]

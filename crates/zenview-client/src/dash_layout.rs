@@ -34,6 +34,7 @@ pub enum Action {
     ToggleMic,
     ToggleCam,
     ToggleInput,
+    ToggleImmersive,
     Fullscreen,
     /// Lautstärke-Regler (Wert ergibt sich aus der Klickposition)
     Volume,
@@ -108,6 +109,7 @@ pub struct View {
     pub cam_on: bool,
     pub cam_error: String,
     pub input_on: bool,
+    pub immersive: bool,
     /// Aktuelle (laufende) Bild-Einstellungen
     pub cur_fps: u8,
     pub cur_bitrate: u32,
@@ -182,8 +184,8 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
     y += px(30.0) + px(14.0);
 
     // Schnellschalter
-    let tiles = row(pad, y, inner, px(64.0), 5, gap);
-    let (snd, mic, cam, inp, full) = (&tiles[0], &tiles[1], &tiles[2], &tiles[3], &tiles[4]);
+    let tiles = row(pad, y, inner, px(64.0), 3, gap);
+    let (snd, mic, cam) = (&tiles[0], &tiles[1], &tiles[2]);
     let mut t = Item::new(*snd, Kind::Tile, Action::ToggleSound, "Ton");
     t.icon = if v.muted { "\u{E74F}" } else { "\u{E767}" };
     t.on = v.audio_available && !v.muted;
@@ -204,10 +206,21 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
     t.enabled = v.primary && v.cam_available;
     t.sub = if !v.primary { "Hauptfenster".into() } else if !v.cam_available { "Host: aus".into() } else if v.cam_on { "sendet".into() } else if !v.cam_error.is_empty() { "Fehler".into() } else { "aus".into() };
     items.push(t);
+    y += px(64.0) + gap;
+
+    // Zweite Reihe: Tastatur & Maus
+    let tiles = row(pad, y, inner, px(64.0), 3, gap);
+    let (inp, imm, full) = (&tiles[0], &tiles[1], &tiles[2]);
     let mut t = Item::new(*inp, Kind::Tile, Action::ToggleInput, if v.input_on { "Steuern" } else { "Zusehen" });
     t.icon = if v.input_on { "\u{E765}" } else { "\u{E7B3}" };
     t.on = v.input_on;
     t.sub = if v.input_on { "Maus & Tasten".into() } else { "keine Eingabe".into() };
+    items.push(t);
+    let mut t = Item::new(*imm, Kind::Tile, Action::ToggleImmersive, "Immersiv");
+    t.icon = "\u{E72E}";
+    t.on = v.immersive && v.input_on;
+    t.enabled = v.input_on;
+    t.sub = if !v.input_on { "nur beim Steuern".into() } else if v.immersive { "Win-Taste → Host".into() } else { "aus".into() };
     items.push(t);
     let mut t = Item::new(*full, Kind::Tile, Action::Fullscreen, "Vollbild");
     t.icon = "\u{E740}";
@@ -268,7 +281,7 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
     }
     if v.vdisplay {
         let mut c = Item::new(R::ZERO, Kind::Chip, Action::AddVirtual, "＋ Virtuell");
-        c.sub = "neu anlegen".into();
+        c.sub = "1920×1080 anlegen".into();
         chips.push(c);
         if v.monitors.iter().any(|m| m.virt) {
             let mut c = Item::new(R::ZERO, Kind::Chip, Action::RemoveVirtual, "－ Virtuell");
@@ -350,6 +363,7 @@ mod tests {
             mic_available: true,
             cam_available: true,
             input_on: true,
+            immersive: false,
             volume: 60,
             cur_fps: 60,
             cur_bitrate: 30,
@@ -444,6 +458,21 @@ mod tests {
             assert!(v >= last);
             last = v;
         }
+    }
+
+    #[test]
+    fn immersive_tile_exists_and_follows_input() {
+        let mut v = view();
+        let l = build(&v, 900, 1.0);
+        let t = l.items.iter().find(|i| i.action == Action::ToggleImmersive).unwrap();
+        assert!(t.enabled && !t.on);
+        v.immersive = true;
+        let l = build(&v, 900, 1.0);
+        assert!(l.items.iter().find(|i| i.action == Action::ToggleImmersive).unwrap().on);
+        v.input_on = false;
+        let l = build(&v, 900, 1.0);
+        let t = l.items.iter().find(|i| i.action == Action::ToggleImmersive).unwrap();
+        assert!(!t.enabled && !t.on, "beim Zusehen gibt es nichts Immersives");
     }
 
     #[test]

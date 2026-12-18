@@ -149,3 +149,13 @@ mark{background:var(--accent-dim,#4a3878);color:var(--txt);border-radius:3px;pad
 .swatch.on{border-color:var(--txt);box-shadow:0 0 0 2px var(--bg) inset}
 .swatch:hover{transform:scale(1.08)}
 input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:2px;cursor:pointer}
+
+/* Virtuelle Monitore: Liste mit Einzel-Entfernen */
+.vdlist{display:flex;flex-direction:column;gap:8px;margin:6px 0 4px}
+.vdcard{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:10px 14px;transition:border-color .15s}
+.vdcard:hover{border-color:var(--accent-dim)}
+.vdscr{width:54px;aspect-ratio:16/9;border:1px dashed var(--accent-dim);border-radius:6px;display:grid;place-items:center;color:var(--accent);font-weight:700;flex:none}
+.vdnew{display:flex;align-items:center;flex-wrap:wrap;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:12px 14px}
+.btn.danger{background:transparent;border-color:var(--line);color:var(--txt)}
+.btn.danger:hover{border-color:#c0504d;color:#ff8f8c;background:rgba(192,80,77,.12)}
+.btn.danger.armed{background:#8f2f2d;border-color:#c0504d;color:#fff}

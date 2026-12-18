@@ -82,6 +82,11 @@ impl Dashboard {
         Dashboard { d, thread }
     }
 
+    /// Ist das Panel (gewollt) offen?
+    pub fn is_open(&self) -> bool {
+        self.d.pinned.load(Ordering::SeqCst)
+    }
+
     /// Strg+Alt+D: Panel fest öffnen bzw. wieder einklappen.
     pub fn toggle_pin(&self) {
         let p = !self.d.pinned.load(Ordering::SeqCst);
@@ -149,6 +154,7 @@ fn view(d: &Dash) -> View {
         cam_on: sh.cam_on.load(Ordering::Relaxed),
         cam_error: sh.cam_error.lock().unwrap().clone(),
         input_on: sh.input_on.load(Ordering::Relaxed),
+        immersive: sh.immersive.load(Ordering::Relaxed),
         cur_fps: d.info.fps,
         cur_bitrate: d.info.bitrate_mbps,
         cur_height: d.info.height,
@@ -397,6 +403,15 @@ fn activate(d: &Dash, action: Action, idx: usize) {
             sh.input_on.store(on, Ordering::SeqCst);
             send(DashAction::InputChanged);
         }
+        Action::ToggleImmersive => {
+            let on = !sh.immersive.load(Ordering::SeqCst);
+            sh.immersive.store(on, Ordering::SeqCst);
+            if let Ok(mut st) = zenview_proto::settings::ClientSettings::load() {
+                let _ = st.set("immersive", if on { "an" } else { "aus" });
+                let _ = st.save();
+            }
+            send(DashAction::ImmersiveChanged);
+        }
         Action::Fullscreen => send(DashAction::Fullscreen),
         Action::SetFps(f) => d.inner.lock().unwrap().pend.0 = f,
         Action::SetBitrate(b) => d.inner.lock().unwrap().pend.1 = b,
@@ -562,7 +577,7 @@ unsafe fn tick(hwnd: HWND, d: &Dash) {
     let _ = GetWindowRect(hwnd, &mut wr);
     let inside = cur.x >= wr.left && cur.x < wr.right && cur.y >= wr.top && cur.y < wr.bottom && IsWindowVisible(hwnd).as_bool();
 
-    let (open, newly_open) = {
+    let (open, newly_open, newly_closed) = {
         let mut g = d.inner.lock().unwrap();
         if inside {
             g.last_inside = Instant::now();
@@ -585,6 +600,7 @@ unsafe fn tick(hwnd: HWND, d: &Dash) {
         g.ol = if ol > g.ol { ol } else { g.ol * 0.88 };
         g.flash.retain(|(_, at)| at.elapsed() < Duration::from_millis(400));
         let newly = g.open > 0.5 && !g.announced_open;
+        let newly_closed = g.open < 0.2 && g.announced_open;
         if g.open < 0.2 {
             g.announced_open = false;
             g.pend = (d.info.fps, d.info.bitrate_mbps, d.info.height);
@@ -592,11 +608,16 @@ unsafe fn tick(hwnd: HWND, d: &Dash) {
         if newly {
             g.announced_open = true;
         }
-        (g.open, newly)
+        (g.open, newly, newly_closed)
     };
     if newly_open {
         // Maus nicht mehr gefangen, damit man klicken kann.
         let _ = d.info.proxy.send_event(UserEvent::Dash(DashAction::Opened));
+    }
+
+    if newly_closed {
+        // Immersiv: Maus wieder fangen
+        let _ = d.info.proxy.send_event(UserEvent::Dash(DashAction::Closed));
     }
 
     // Geometrie: Kapsel ↔ Panel

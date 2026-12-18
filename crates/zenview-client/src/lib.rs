@@ -5,6 +5,9 @@ pub mod convert;
 pub mod state;
 pub mod dash_layout;
 pub mod handoff;
+pub mod immersive;
+#[cfg(windows)]
+mod kbhook;
 #[cfg(windows)]
 mod decode;
 #[cfg(windows)]
@@ -43,6 +46,10 @@ pub enum DashAction {
     Relaunch { fps: u8, bitrate: u32, height: u32 },
     AddVirtual,
     RemoveVirtual,
+    /// Immersiv wurde im Dashboard umgeschaltet
+    ImmersiveChanged,
+    /// Dashboard wurde eingeklappt (Immersiv: Maus wieder fangen)
+    Closed,
 }
 
 #[cfg(windows)]
@@ -60,6 +67,8 @@ pub enum UserEvent {
     TakeOver,
     /// Monitorliste des Hosts hat sich geändert (virtuelle Monitore)
     MonitorsChanged,
+    /// Immersiv: eine vom Tastatur-Hook abgefangene Taste (Windows-Taste, Alt+Tab …)
+    HookKey(crate::kbhook::HookKey),
 }
 
 /// Einstieg der Kommandozeile (auch von zenview.exe für das Stream-Fenster genutzt).
@@ -103,12 +112,13 @@ mod app {
         zenview-client unpair <name>                  Host entfernen\n\
         zenview-client connect <name|host[:port]> [--monitor N] [--fps N] [--bitrate Mbit/s]\n\
                                [--resolution native|<Höhe>] [--vsync] [--fullscreen] [--capture-mouse]\n\
-                               [--secondary] [--slot N] [--no-anim]\n\
+                               [--immersive] [--secondary] [--slot N] [--no-anim]\n\
         zenview-client settings                  Einstellungen anzeigen\n\
         zenview-client settings set <schlüssel> <wert>   Einstellung ändern (Flags überschreiben sie nur einmalig)\n\
         zenview-client settings reset            auf Standard zurücksetzen\n\n\
         Tastenkürzel im Stream-Fenster:\n\
-          Strg+Alt+M  Maus fangen/lösen (Spielmodus, relative Mausbewegung)\n\
+          Strg+Alt+M  Maus fangen/lösen (Spielmodus, relative Mausbewegung); im Immersiv-Modus: Immersiv verlassen\n\
+          Strg+Alt+I  Immersiv an/aus (Maus gefangen, Windows-Taste/Alt+Tab/Alt+F4 gehen an den Host)\n\
           Strg+Alt+F  Vollbild\n\
           Strg+Alt+D  Dashboard fest ein-/ausklappen (auch: Maus an den oberen Fensterrand)\n\
           Strg+Alt+S  Ton stumm/laut\n\
@@ -172,7 +182,7 @@ mod app {
                         st.set(key, &v)?;
                     }
                 }
-                for (flag, key) in [("--vsync", "vsync"), ("--fullscreen", "fullscreen"), ("--capture-mouse", "capture_mouse_on_connect")] {
+                for (flag, key) in [("--vsync", "vsync"), ("--fullscreen", "fullscreen"), ("--capture-mouse", "capture_mouse_on_connect"), ("--immersive", "immersive")] {
                     if args.iter().any(|a| a == flag) {
                         st.set(key, "an")?;
                     }
@@ -326,6 +336,10 @@ mod app {
         win_size: (u32, u32),
         mods: ModifiersState,
         captured: bool,
+        /// Immersiv-Modus aktiv (Maus gefangen, Windows-Taste zum Host)
+        immersive: bool,
+        /// Fenster hat den Tastaturfokus
+        focused: bool,
         pressed: HashSet<(u16, bool)>,
         exit_reason: Option<String>,
     }
@@ -345,6 +359,8 @@ mod app {
                     .with_camera(cam_available, cfg.camera)
                     .with_monitors(conn.welcome.monitors.clone(), feats & zenview_proto::audio::FEATURE_VDISPLAY != 0),
             );
+            shared.immersive.store(cfg.immersive, Ordering::SeqCst);
+            let immersive = cfg.immersive;
             let jitter = audio_available.then(|| Arc::new(Mutex::new(JitterBuffer::new(if via_link { 45 } else { 25 }, 160))));
             App {
                 conn: Some(conn),
@@ -370,6 +386,8 @@ mod app {
                 win_size: (1, 1),
                 mods: ModifiersState::empty(),
                 captured: false,
+                immersive,
+                focused: false,
                 pressed: HashSet::new(),
                 exit_reason: None,
             }
@@ -389,6 +407,7 @@ mod app {
             if let Some(p) = &self.popout {
                 p.abort();
             }
+            kbhook::uninstall();
             self.dashboard = None; // beendet das Dashboard-Fenster
             if let Some(tx) = &self.tx {
                 let mut t = tx.lock().unwrap();
@@ -426,6 +445,49 @@ mod app {
                     std::thread::sleep(std::time::Duration::from_millis(260));
                 }
             });
+        }
+
+        /// Tastatur-Hook genau dann an, wenn Immersiv an, Fenster im Fokus und Steuern (nicht Zusehen) aktiv ist.
+        fn sync_hook(&mut self) {
+            let want = self.immersive && self.focused && self.shared.input_on.load(Ordering::SeqCst);
+            if want && !kbhook::is_installed() {
+                let proxy = self.proxy.clone();
+                if let Err(e) = kbhook::install(move |k| {
+                    let _ = proxy.send_event(UserEvent::HookKey(k));
+                }) {
+                    log::warn!("Immersiv: Tastatur-Hook nicht möglich: {e} – die Windows-Taste wirkt dann weiter auf diesem PC");
+                }
+            } else if !want && kbhook::is_installed() {
+                kbhook::uninstall();
+            }
+        }
+
+        /// Immersiv ein-/ausschalten (Dashboard, Strg+Alt+I, Einstellung) und überall übernehmen.
+        fn apply_immersive(&mut self, on: bool) {
+            self.immersive = on;
+            self.shared.immersive.store(on, Ordering::SeqCst);
+            self.pressed.clear();
+            self.send(InputEvent::ReleaseAll);
+            if on {
+                if self.focused && !self.dash_open() {
+                    self.set_capture(true);
+                }
+            } else if self.captured {
+                self.set_capture(false);
+            }
+            self.sync_hook();
+        }
+
+        /// Einstellung speichern, damit auch andere Fenster dieses Hosts beim Fokus-Wechsel mitziehen.
+        fn set_immersive_everywhere(&self, on: bool) {
+            if let Ok(mut st) = zenview_proto::settings::ClientSettings::load() {
+                let _ = st.set("immersive", if on { "an" } else { "aus" });
+                let _ = st.save();
+            }
+        }
+
+        fn dash_open(&self) -> bool {
+            self.dashboard.as_ref().map(|d| d.is_open()).unwrap_or(false)
         }
 
         fn set_capture(&mut self, on: bool) {
@@ -469,6 +531,9 @@ mod app {
             if self.captured {
                 cmd.arg("--capture-mouse");
             }
+            if self.immersive {
+                cmd.arg("--immersive");
+            }
             if cmd.spawn().is_ok() {
                 self.shutdown(el, Some("Verbinde mit neuen Bild-Einstellungen neu …".into()));
             }
@@ -477,8 +542,8 @@ mod app {
         /// Virtuellen Monitor beim Host anfordern (er erlaubt/bestätigt das); Standard: Auflösung des gezeigten Monitors.
         fn request_virtual(&self, add: bool) {
             let msg = if add {
-                let (w, h, hz) = self.shared.monitors.lock().unwrap().iter().find(|m| m.index == self.stream_monitor).map(|m| (m.width, m.height, m.refresh_hz)).unwrap_or((1920, 1080, 60));
-                ClientMsg::VdisplayAdd { width: w & !1, height: h & !1, hz: hz.clamp(24, 240) }
+                // Standard: Full HD @ 60 Hz (nicht die Größe des gestreamten Monitors)
+                ClientMsg::VdisplayAdd { width: 1920, height: 1080, hz: 60 }
             } else {
                 ClientMsg::VdisplayRemove
             };
@@ -710,9 +775,11 @@ mod app {
                     w.set_fullscreen(Some(Fullscreen::Borderless(None)));
                 }
             }
-            if self.cfg.capture_mouse_on_connect {
+            if self.cfg.capture_mouse_on_connect || self.immersive {
                 self.set_capture(true);
             }
+            self.focused = self.window.as_ref().map(|w| w.has_focus()).unwrap_or(false);
+            self.sync_hook();
             // Falls nie ein Bild kommt: Fenster trotzdem zeigen (mit Fehlermeldung im Titel), nicht ewig die Karte.
             let proxy = self.proxy.clone();
             std::thread::spawn(move || {
@@ -744,6 +811,16 @@ mod app {
                     DashAction::InputChanged => {
                         self.pressed.clear();
                         self.send(InputEvent::ReleaseAll);
+                        self.sync_hook();
+                    }
+                    DashAction::ImmersiveChanged => {
+                        let on = self.shared.immersive.load(Ordering::SeqCst);
+                        self.apply_immersive(on);
+                    }
+                    DashAction::Closed => {
+                        if self.immersive && self.focused && !self.captured && self.shared.input_on.load(Ordering::SeqCst) {
+                            self.set_capture(true);
+                        }
                     }
                     DashAction::OpenMonitor(n) => {
                         self.open_monitor(n);
@@ -755,6 +832,16 @@ mod app {
                 UserEvent::HostCursor => self.on_host_cursor(),
                 UserEvent::TakeOver => self.take_over(),
                 UserEvent::MonitorsChanged => {}
+                UserEvent::HookKey(k) => {
+                    if self.shared.input_on.load(Ordering::SeqCst) {
+                        if k.down {
+                            self.pressed.insert((k.scancode, k.extended));
+                        } else {
+                            self.pressed.remove(&(k.scancode, k.extended));
+                        }
+                        self.send(InputEvent::Key { scancode: k.scancode, extended: k.extended, down: k.down });
+                    }
+                }
                 UserEvent::Cursor(c) => {
                     let mut rgba = c.bgra.clone();
                     for px in rgba.chunks_exact_mut(4) {
@@ -787,7 +874,23 @@ mod app {
                         }
                     }
                 }
+                WindowEvent::Focused(true) => {
+                    self.focused = true;
+                    // Einstellung kann inzwischen in einem anderen Fenster/Dashboard geändert worden sein.
+                    if let Ok(st) = zenview_proto::settings::ClientSettings::load() {
+                        if st.immersive != self.immersive {
+                            self.immersive = st.immersive;
+                            self.shared.immersive.store(st.immersive, Ordering::SeqCst);
+                        }
+                    }
+                    if self.immersive && !self.captured && !self.dash_open() {
+                        self.set_capture(true);
+                    }
+                    self.sync_hook();
+                }
                 WindowEvent::Focused(false) => {
+                    self.focused = false;
+                    self.sync_hook();
                     self.pressed.clear();
                     self.send(InputEvent::ReleaseAll);
                     if self.captured {
@@ -802,8 +905,20 @@ mod app {
                         let sh = self.shared.clone();
                         let handled = match code {
                             KeyCode::KeyM => {
-                                let on = !self.captured;
-                                self.set_capture(on);
+                                if self.immersive {
+                                    // Notausgang: Immersiv verlassen und Maus freigeben
+                                    self.set_immersive_everywhere(false);
+                                    self.apply_immersive(false);
+                                } else {
+                                    let on = !self.captured;
+                                    self.set_capture(on);
+                                }
+                                true
+                            }
+                            KeyCode::KeyI => {
+                                let on = !self.immersive;
+                                self.set_immersive_everywhere(on);
+                                self.apply_immersive(on);
                                 true
                             }
                             KeyCode::KeyF => {
