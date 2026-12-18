@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/zenview-link", "crates/zenview-ui", "crates/zenview-app", "crates/zenview-proto", "crates/zenview-host", "crates/zenview-client", "crates/zenview-audio", "crates/zenview-cam", "crates/zenview-vcam", "crates/zenview-vdd", "crates/zenview-tray"]
 
 [workspace.package]
-version = "0.1.12"
+version = "0.1.13"
 edition = "2021"
 rust-version = "1.91"
 publish = false

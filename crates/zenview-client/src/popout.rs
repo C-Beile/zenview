@@ -5,7 +5,7 @@
 //! läuft der Stream trotzdem normal weiter.
 
 use crate::gdi::*;
-use zenview_proto::theme::*;
+use zenview_proto::theme::{self, TEXT};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -122,7 +122,7 @@ unsafe fn paint(hwnd: HWND, c: &Ctl, ms: f32) {
         let mut y = 0;
         while y < h {
             let band = RECT { left: 0, top: y, right: w, bottom: (y + 6).min(h) };
-            fill_rect(hdc, &band, mix(SURFACE, BG, y as f32 / h.max(1) as f32));
+            fill_rect(hdc, &band, mix(theme::surface(), theme::bg(), y as f32 / h.max(1) as f32));
             y += 6;
         }
         let s = (h as f32 / 560.0).clamp(0.5, 1.3);
@@ -132,12 +132,12 @@ unsafe fn paint(hwnd: HWND, c: &Ctl, ms: f32) {
         // Kleines Logo: Bildschirm-Umriss in Violett mit Wiedergabe-Dreieck
         let (lw, lh) = ((56.0 * s) as i32, (38.0 * s) as i32);
         let logo = RECT { left: cx - lw / 2, top: cy - lh / 2 - (28.0 * s) as i32, right: cx + lw / 2, bottom: cy + lh / 2 - (28.0 * s) as i32 };
-        fill_round(hdc, &logo, ACCENT, (10.0 * s) as i32);
+        fill_round(hdc, &logo, theme::accent(), (10.0 * s) as i32);
         let inner = RECT { left: logo.left + 2, top: logo.top + 2, right: logo.right - 2, bottom: logo.bottom - 2 };
-        fill_round(hdc, &inner, CARD, (9.0 * s) as i32);
+        fill_round(hdc, &inner, theme::card(), (9.0 * s) as i32);
         let (tx, ty, tr) = ((logo.left + logo.right) / 2, (logo.top + logo.bottom) / 2, (8.0 * s) as i32);
         let tri = [POINT { x: tx - tr / 2, y: ty - tr }, POINT { x: tx - tr / 2, y: ty + tr }, POINT { x: tx + tr, y: ty }];
-        let br = CreateSolidBrush(rgb(mix(TEXT, ACCENT, 0.3)));
+        let br = CreateSolidBrush(rgb(mix(TEXT, theme::accent(), 0.3)));
         let old_b = SelectObject(hdc, br.into());
         let old_p = SelectObject(hdc, GetStockObject(NULL_PEN));
         let _ = Polygon(hdc, &tri);
@@ -155,7 +155,7 @@ unsafe fn paint(hwnd: HWND, c: &Ctl, ms: f32) {
         let dots = ((ms / 280.0) as usize) % 4;
         let sub = if loading { format!("Verbinde{}", ".".repeat(dots)) } else { "Verbunden".to_string() };
         let mut r2 = RECT { left: 0, top: r1.bottom, right: w, bottom: r1.bottom + (26.0 * s) as i32 };
-        text(hdc, &sub, &mut r2, MUTED, DT_CENTER);
+        text(hdc, &sub, &mut r2, theme::muted(), DT_CENTER);
         SelectObject(hdc, old);
         let _ = DeleteObject(f1.into());
         let _ = DeleteObject(f2.into());

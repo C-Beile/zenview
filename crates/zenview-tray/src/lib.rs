@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub mod autostart;
+pub mod focus;
 #[cfg(windows)]
 mod win;
 

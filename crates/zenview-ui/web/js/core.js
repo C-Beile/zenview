@@ -27,7 +27,6 @@ document.addEventListener("click",e=>{
   if(d==="allow")act("decide",{number:id,allow:true});
   else if(d==="deny")act("decide",{number:id,allow:false});
   else if(d==="kick")act("kick",{},"Getrennt");
-  else if(d==="copy-link"&&S&&S.link)copyText(S.link.address);
 });
 function gotoTab(t){
   document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x.dataset.t===t));

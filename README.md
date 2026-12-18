@@ -37,6 +37,7 @@ Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Admi
 | **Tray-Symbol** (Infobereich): Fenster schließen → Zenview läuft weiter; Klick öffnet, Rechtsklick: „Verbindungen annehmen“ / „Beenden“ | implementiert (Symbol, Menü, Neuanlage nach Explorer-Neustart); Registry-/Start-Logik in Windows-CI getestet, **das sichtbare Symbol auf echtem Desktop ungetestet** |
 | **Autostart beim Anmelden** (nur dein Benutzer, ohne Admin; optional ohne Fenster) | implementiert; Registry-Eintrag schreiben/ersetzen/löschen in Windows-CI **getestet** |
 | **Optionen in Unter-Tabs** (Stream, Geräte & Ton, Virtuelle Monitore, Host, Start & Tray, Einrichtung, Tasten) mit Geräteauswahl für Ausgabe, Mikrofon und Kamera | implementiert, im Browser geprüft; die Geräteliste selbst nur auf Windows-Hardware sinnvoll **ungetestet** |
+| **Akzentfarbe frei wählbar** (Optionen → Aussehen), Tray holt ein offenes Fenster nach vorn | implementiert, Farbrechnung getestet; Fensterwechsel auf echtem Desktop **ungetestet** |
 | **Hilfe mit Suche** (Tab „Hilfe“, Taste `/`) und Einstellungs-Filter | implementiert, im Browser geprüft |
 | **Verbinden vor der Windows-Anmeldung (Sperrbildschirm)** | **noch nicht vorhanden** – braucht einen Windows-Dienst (einmalig Admin, optional); siehe Roadmap |
 | LAN-Suche | noch nicht vorhanden |

@@ -231,6 +231,10 @@ impl zenview_ui::Backend for AppBackend {
 fn open_window(url: &str) {
     #[cfg(windows)]
     {
+        // Ist die Oberfläche schon offen (auch minimiert), nur nach vorn holen statt ein zweites Fenster zu öffnen.
+        if zenview_tray::focus::focus_ui_window() {
+            return;
+        }
         let data = config_dir().join("webview");
         let pf = [std::env::var("ProgramFiles(x86)"), std::env::var("ProgramFiles"), std::env::var("LocalAppData")];
         let rel = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"];
@@ -282,6 +286,7 @@ fn install_crash_log() {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     init_logging();
+    zenview_proto::theme::load();
     install_crash_log();
 
     // Einmalige, optionale Einrichtung der virtuellen Kamera (wird mit Administratorrechten gestartet)

@@ -75,3 +75,18 @@ $("#cs-reset").onclick=()=>{if(confirm("Alle Stream-Einstellungen zurücksetzen?
 
 function setFilter(v){SETQ=v;const i=$("#set-q");i.value=v;render()}
 $("#set-q").oninput=e=>{SETQ=e.target.value;render()};
+
+/* Aussehen: Akzentfarbe */
+const SWATCHES=[["Violett","#7c5cc4"],["Blau","#4f8ad8"],["Türkis","#3fa7a0"],["Grün","#3caa64"],["Gold","#c9953f"],["Rosa","#c9567a"],["Rot","#d0524a"],["Grau","#8a8a9a"]];
+let shownAccent="";
+function renderLook(){
+  const cur=(S.accent||"#7c5cc4").toLowerCase();
+  if(cur!==shownAccent){applyAccent(cur);shownAccent=cur}
+  $("#swatches").html=SWATCHES.map(([n,c])=>`<button class="swatch ${c===cur?"on":""}" data-c="${c}" title="${n}" style="background:${c}"></button>`).join("");
+  $("#swatches").querySelectorAll(".swatch").forEach(b=>b.onclick=()=>setAccent(b.dataset.c));
+  const p=$("#accent-pick");if(document.activeElement!==p)p.value=cur;
+  $("#accent-hex").textContent=cur;
+}
+async function setAccent(v){const r=await act("theme",{value:v});if(r){shownAccent="";toast("Farbe gespeichert ✔")}}
+$("#accent-pick").onchange=e=>setAccent(e.target.value);
+$("#accent-reset").onclick=()=>setAccent("standard");

@@ -10,7 +10,7 @@
 <body>
 <div class="app">
 <aside>
-  <div class="logo"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="13" rx="3.5" stroke="#7c5cc4" stroke-width="1.8"/><path d="M10.5 8.2v4.6l4-2.3z" fill="#7c5cc4"/><path d="M8 20.5h8" stroke="#7c5cc4" stroke-width="1.8" stroke-linecap="round"/></svg><span>Zen<b>view</b></span></div>
+  <div class="logo" style="color:var(--accent)"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="13" rx="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 8.2v4.6l4-2.3z" fill="currentColor"/><path d="M8 20.5h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Zen<b>view</b></span></div>
   <nav id="nav">
     <button data-t="connect" class="on">Verbinden</button>
     <button data-t="host">Hosten</button>
@@ -51,6 +51,11 @@
 
 <section id="t-host">
   <div id="host-unavail" class="card" style="display:none"><h2>Hosten ist hier nicht verfügbar</h2><p class="sub">Hosten (Bildschirm teilen) funktioniert nur unter Windows. Die Verwaltung unten kannst du trotzdem ansehen.</p></div>
+  <div class="quickbar" id="quickbar">
+    <button class="btn small" id="qb-new">＋ Einladung erstellen</button>
+    <button class="btn sec small" id="qb-copy" disabled>Einladung kopieren</button>
+    <button class="btn sec small" id="qb-friends">Freunde &amp; Geräte</button>
+  </div>
   <div class="card hl">
     <div class="row sp">
       <div><h2><span class="dot" id="host-dot"></span><span id="host-title">Hosten</span></h2>
@@ -61,6 +66,30 @@
       <div class="bar"><i id="ready-bar" style="width:0"></i></div><div class="checks" id="ready"></div></div>
   </div>
   <div class="card" id="host-error" style="display:none"><h2><span class="dot bad"></span>Der Host-Server läuft nicht</h2><p class="sub" id="host-error-msg" style="margin:0"></p></div>
+  <div class="card" id="inv-card">
+    <h2>Freund einladen</h2>
+    <p class="sub">Jede Einladung gilt für genau eine Person und genau eine PIN. Die Person koppelt ihr Gerät damit einmalig – danach kommt nur dieses Gerät rein.</p>
+    <div id="invite-form" class="row">
+      <input type="text" id="inv-name" placeholder="Name des Freundes" maxlength="32" style="flex:1;min-width:200px" list="friend-names">
+      <datalist id="friend-names"></datalist>
+      <select id="inv-ttl"><option value="120">2 Minuten gültig</option><option value="300">5 Minuten gültig</option><option value="900" selected>15 Minuten gültig</option></select>
+      <button class="btn" id="inv-go">Einladung erstellen</button>
+    </div>
+    <div id="invite-box" style="display:none">
+      <div class="row" style="gap:22px"><div class="pin" id="inv-pin">------</div>
+        <div><div>Einladung für <b id="inv-for"></b></div>
+          <div class="small muted">noch <span id="inv-left"></span> s · <span id="inv-att"></span> Versuche übrig</div>
+          <div class="small" style="margin-top:6px">Adresse für den Freund (je nachdem, wo er ist):<div id="inv-addr"></div></div></div>
+        <div class="grow"></div><div class="row"><button class="btn sec" id="inv-cancel">Abbrechen</button></div></div>
+    </div>
+  </div>
+
+  <div class="card" id="friends-card">
+    <h2>Freunde &amp; Geräte</h2>
+    <p class="sub">Jedes Gerät gehört genau einem Freund. Gesperrte oder entfernte Geräte kommen nicht mehr rein.</p>
+    <div id="friends"></div>
+  </div>
+
 
   <div class="card" id="mon-card">
     <h2>Meine Bildschirme</h2>
@@ -77,34 +106,11 @@
     <div id="reach-addrs" style="margin-top:10px"></div>
   </div>
 
-  <div class="card">
-    <h2>Freund einladen</h2>
-    <p class="sub">Jede Einladung gilt für genau eine Person und genau eine PIN. Die Person koppelt ihr Gerät damit einmalig – danach kommt nur dieses Gerät rein.</p>
-    <div id="invite-form" class="row">
-      <input type="text" id="inv-name" placeholder="Name des Freundes" maxlength="32" style="flex:1;min-width:200px" list="friend-names">
-      <datalist id="friend-names"></datalist>
-      <select id="inv-ttl"><option value="120">2 Minuten gültig</option><option value="300">5 Minuten gültig</option><option value="900" selected>15 Minuten gültig</option></select>
-      <button class="btn" id="inv-go">Einladung erstellen</button>
-    </div>
-    <div id="invite-box" style="display:none">
-      <div class="row" style="gap:22px"><div class="pin" id="inv-pin">------</div>
-        <div><div>Einladung für <b id="inv-for"></b></div>
-          <div class="small muted">noch <span id="inv-left"></span> s · <span id="inv-att"></span> Versuche übrig</div>
-          <div class="small" style="margin-top:6px">Adresse für den Freund (je nachdem, wo er ist):<div id="inv-addr"></div></div></div>
-        <div class="grow"></div><div class="row"><button class="btn" id="inv-copy">Einladung kopieren</button><button class="btn sec" id="inv-cancel">Abbrechen</button></div></div>
-    </div>
-  </div>
-
   <div class="card" id="events-card" style="display:none">
     <h2>Letzte Ereignisse</h2>
     <div id="events" class="small"></div>
   </div>
 
-  <div class="card">
-    <h2>Freunde &amp; Geräte</h2>
-    <p class="sub">Jedes Gerät gehört genau einem Freund. Gesperrte oder entfernte Geräte kommen nicht mehr rein.</p>
-    <div id="friends"></div>
-  </div>
 </section>
 
 <section id="t-settings">
@@ -115,6 +121,7 @@
       <button data-s="dev">Geräte &amp; Ton</button>
       <button data-s="vd">Virtuelle Monitore</button>
       <button data-s="host">Host</button>
+      <button data-s="look">Aussehen</button>
       <button data-s="app">Start &amp; Tray</button>
       <button data-s="setup">Einrichtung</button>
       <button data-s="keys">Tasten</button>
@@ -146,6 +153,14 @@
     <div class="card"><h2>Host</h2>
       <p class="sub">Port, Bandbreite, Bildrate, Fehlerkorrektur und Netz-Einstellungen wirken nach einem Neustart von Zenview. „Verbindungen annehmen“ und „neue Geräte bestätigen“ sofort.</p>
       <div id="set-host"></div></div>
+  </div>
+  <div class="spanel" id="sp-look">
+    <div class="card"><h2>Aussehen</h2>
+      <p class="sub">Wähle eine beliebige Akzentfarbe. Die dunklen Flächen nehmen ihren Farbton an, so bleibt alles einheitlich. Zu dunkle oder zu helle Farben werden automatisch lesbar gemacht. Stream-Fenster übernehmen die Farbe beim nächsten Öffnen.</p>
+      <div class="row" style="gap:10px;flex-wrap:wrap" id="swatches"></div>
+      <div class="row" style="margin-top:14px;gap:12px"><label class="row" style="gap:8px">Eigene Farbe <input type="color" id="accent-pick" value="#7c5cc4"></label>
+        <span class="small muted" id="accent-hex"></span><button class="btn sec small" id="accent-reset">Auf Standard</button></div>
+    </div>
   </div>
   <div class="spanel" id="sp-app">
     <div class="card"><h2>Start &amp; Tray</h2>
@@ -219,6 +234,7 @@
 </div>
 </div>
 <div id="toast"></div>
+<script src="/js/theme.js"></script>
 <script src="/js/core.js"></script>
 <script src="/js/connect.js"></script>
 <script src="/js/host.js"></script>

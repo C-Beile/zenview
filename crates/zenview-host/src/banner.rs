@@ -29,15 +29,11 @@ static _ONCE: OnceLock<()> = OnceLock::new();
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 use zenview_proto::theme::{self, Rgb};
-const BG: Rgb = theme::SURFACE;
-const BORDER: Rgb = theme::ACCENT;
 const TEXT: Rgb = theme::TEXT;
 const GREEN: Rgb = theme::OK;
 const RED: Rgb = (150, 62, 82);
 const RED_HOVER: Rgb = theme::BAD;
 const AMBER: Rgb = theme::WARN;
-const BTN: Rgb = theme::CARD;
-const BTN_HOVER: Rgb = theme::CARD_HOT;
 
 pub struct Banner {
     thread: Option<JoinHandle<()>>,
@@ -139,9 +135,9 @@ unsafe fn paint(hwnd: HWND) {
     SetBkMode(mem, TRANSPARENT);
 
     // Rahmen + Hintergrund
-    fill_round(mem, &rc, BORDER, px(18.0));
+    fill_round(mem, &rc, theme::accent(), px(18.0));
     let inner = RECT { left: rc.left + px(2.0), top: rc.top + px(2.0), right: rc.right - px(2.0), bottom: rc.bottom - px(2.0) };
-    fill_round(mem, &inner, BG, px(16.0));
+    fill_round(mem, &inner, theme::surface(), px(16.0));
 
     let font = CreateFontW(-px(15.0), 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
     let old_font = SelectObject(mem, font.into());
@@ -164,7 +160,7 @@ unsafe fn paint(hwnd: HWND) {
     }
 
     // Knöpfe
-    fill_round(mem, &inp, if hover == 1 { BTN_HOVER } else { BTN }, px(12.0));
+    fill_round(mem, &inp, if hover == 1 { theme::card_hot() } else { theme::card() }, px(12.0));
     let mut r = inp;
     let l = if blocked {
         if wide { "Eingaben: gesperrt" } else { "gesperrt" }

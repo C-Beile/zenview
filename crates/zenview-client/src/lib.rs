@@ -65,6 +65,7 @@ pub enum UserEvent {
 /// Einstieg der Kommandozeile (auch von zenview.exe für das Stream-Fenster genutzt).
 #[cfg(windows)]
 pub fn run_cli() -> anyhow::Result<()> {
+    zenview_proto::theme::load();
     app::run()
 }
 

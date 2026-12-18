@@ -12,6 +12,7 @@ function renderHost(){
   renderMonitors();renderAudio();renderReady();renderReach();renderSetup();
   $("#friend-names").html=h.friends.map(f=>`<option value="${esc(f.name)}">`).join("");
   const inv=h.invite;
+  $("#qb-copy").disabled=!inv;
   $("#invite-form").style.display=inv?"none":"flex";$("#invite-box").style.display=inv?"block":"none";
   if(inv){$("#inv-pin").textContent=inv.pin;$("#inv-for").textContent=inv.friend;$("#inv-left").textContent=inv.expires_in_s;$("#inv-att").textContent=inv.attempts_left;
     $("#inv-addr").html=addrLines()}
@@ -57,7 +58,7 @@ function renderReady(){
 function addrLines(){
   const s=S,r=s.reach,port=s.host_port,L=[];
   const row=(label,ip,note)=>`<div class="small"><span class="muted">${label}:</span> <b>${esc(ip)}:${port}</b>${note?` <span class="muted">${note}</span>`:""}</div>`;
-  if(s.link)L.push(`<div class="small"><span class="muted">Zenview-Netz (empfohlen, überall):</span> <b style="word-break:break-all">${esc(s.link.address)}</b> <button class="btn sec small" data-do="copy-link">Kopieren</button></div>`);
+  if(s.link)L.push(`<div class="small"><span class="muted">Zenview-Netz (empfohlen, überall):</span> <b style="word-break:break-all">${esc(s.link.address)}</b></div>`);
   if(r&&r.public_ip)L.push(row("Aus dem Internet",r.public_ip,r.upnp==="ok"?"(Router-Freigabe aktiv)":"(nur wenn Port im Router weitergeleitet ist)"));
   if(r&&r.tailscale_ip)L.push(row("Mit Tailscale",r.tailscale_ip,"(beide im selben Tailscale-Netz)"));
   const lan=(r&&r.lan_ip)||s.addresses[0];
@@ -88,6 +89,10 @@ $("#reach-retry").onclick=()=>act("reach/retry",{},"Router wird erneut gefragt �
 $("#reach-lookup").onclick=async()=>{if(!confirm("Zenview fragt jetzt api.ipify.org nach deiner öffentlichen IP-Adresse. Dabei erfährt dieser Dienst deine IP. Fortfahren?"))return;try{const r=await api("reach/lookup",{});toast("Deine öffentliche IP: "+r.ip);await refresh()}catch(e){toast(e.message,true)}};
 $("#host-on").onchange=e=>act("host/enable",{flag:e.target.checked});
 $("#inv-go").onclick=async()=>{const n=$("#inv-name").value.trim();if(!n)return toast("Bitte einen Namen eingeben",true);const r=await act("invite",{friend:n,ttl_s:+$("#inv-ttl").value});if(r)$("#inv-name").value=""};
-$("#inv-copy").onclick=()=>{const i=S.host.invite;if(!i)return;const r=S.reach,a=S.link?S.link.address:((r&&r.public_ip)||(r&&r.lan_ip)||S.addresses[0]||"")+":"+S.host_port;
+$("#qb-copy").onclick=()=>{const i=S.host.invite;if(!i)return;const r=S.reach,a=S.link?S.link.address:((r&&r.public_ip)||(r&&r.lan_ip)||S.addresses[0]||"")+":"+S.host_port;
   copyText(`Zenview-Einladung von ${S.host.host_name}\nAdresse: ${a}\nPIN: ${i.pin}\n(PIN gilt ${Math.ceil(i.expires_in_s/60)} Min.; in Zenview: Verbinden → Neuen Host koppeln)`)};
 $("#inv-cancel").onclick=()=>act("invite/cancel",{});
+
+/* Schnellleiste oben im Tab „Hosten“ (bleibt beim Scrollen sichtbar) */
+$("#qb-new").onclick=()=>{$("#inv-card").scrollIntoView({behavior:"smooth",block:"center"});const n=$("#inv-name");if(n&&n.offsetParent)setTimeout(()=>n.focus(),250)};
+$("#qb-friends").onclick=()=>$("#friends-card").scrollIntoView({behavior:"smooth",block:"start"});

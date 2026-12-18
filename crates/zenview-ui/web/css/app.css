@@ -123,7 +123,7 @@ kbd{background:var(--card);border:1px solid var(--line);border-bottom-width:2px;
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:760px){.app{flex-direction:column}aside{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;flex-wrap:wrap}.logo{margin:0 10px 0 0}#hdrstate{margin:0}.set{grid-template-columns:1fr}.set .h{grid-column:1}}
 
-input[type=search]{width:100%;background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font:inherit}
+input[type=search]{width:100%;background:var(--card);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:10px 12px;font:inherit}
 input[type=search]:focus{outline:none;border-color:var(--accent)}
 .setq{margin:6px 0 8px}
 .hit{padding:10px 0;border-top:1px solid var(--line)}
@@ -132,14 +132,20 @@ input[type=search]:focus{outline:none;border-color:var(--accent)}
 .hit p{margin:0;color:var(--mute);font-size:13px;line-height:1.5}
 .hit .tag{font-size:11px;color:var(--accent);margin-right:6px;text-transform:uppercase;letter-spacing:.04em}
 .hit button{margin-top:6px}
-mark{background:var(--accent-dim,#4a3878);color:var(--text);border-radius:3px;padding:0 2px}
+mark{background:var(--accent-dim,#4a3878);color:var(--txt);border-radius:3px;padding:0 2px}
 
 .subnav{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .subnav button{background:var(--card);border:1px solid var(--line);color:var(--mute);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
-.subnav button:hover{color:var(--text)}
-.subnav button.on{background:var(--accent-dim,#4a3878);border-color:var(--accent);color:var(--text)}
+.subnav button:hover{color:var(--txt)}
+.subnav button.on{background:var(--accent-dim,#4a3878);border-color:var(--accent);color:var(--txt)}
 .spanel{display:none}.spanel.on{display:block}
 #t-settings.searching .spanel{display:block}
 #t-settings.searching .spanel.hide,.spanel.hide{display:none!important}
 #t-settings.searching #snav{opacity:.45;pointer-events:none}
 .devsel{max-width:340px}
+
+.quickbar{position:sticky;top:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;padding:8px 0 10px;margin-bottom:6px;background:linear-gradient(var(--bg) 82%,transparent)}
+.swatch{width:34px;height:34px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+.swatch.on{border-color:var(--txt);box-shadow:0 0 0 2px var(--bg) inset}
+.swatch:hover{transform:scale(1.08)}
+input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:2px;cursor:pointer}

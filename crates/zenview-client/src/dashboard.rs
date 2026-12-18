@@ -21,7 +21,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use winit::event_loop::EventLoopProxy;
-use zenview_proto::theme::*;
+use zenview_proto::theme::{self, BAD, OK, TEXT, WARN};
 
 pub struct DashInfo {
     pub shared: Arc<Shared>,
@@ -190,9 +190,9 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
 
     buffered(hwnd, |hdc, r| {
         let (w, h) = (r.right, r.bottom);
-        fill_round(hdc, r, BORDER, px(18.0));
+        fill_round(hdc, r, theme::border(), px(18.0));
         let inner = RECT { left: 1, top: 1, right: w - 1, bottom: h - 1 };
-        fill_round(hdc, &inner, SURFACE, px(17.0));
+        fill_round(hdc, &inner, theme::surface(), px(17.0));
 
         let f_title = font(px(15.0), 700, w!("Segoe UI"));
         let f_text = font(px(13.0), 600, w!("Segoe UI"));
@@ -204,25 +204,25 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
             // Kapsel
             let a = 1.0 - open / 0.5;
             let cy = h / 2;
-            fill_circle(hdc, px(16.0), cy, px(4.0), mix(SURFACE, if v.live { OK } else { WARN }, a.max(0.3)));
+            fill_circle(hdc, px(16.0), cy, px(4.0), mix(theme::surface(), if v.live { OK } else { WARN }, a.max(0.3)));
             let label = if v.live { format!("{:.0} fps · {:.0} ms", v.fps, v.latency_ms) } else { "verbinde …".to_string() };
             let mut rr = RECT { left: px(28.0), top: 0, right: w - px(24.0), bottom: h };
-            text(hdc, &label, &mut rr, mix(SURFACE, if capsule_hot { TEXT } else { MUTED }, a), DT_LEFT | DT_END_ELLIPSIS);
+            text(hdc, &label, &mut rr, mix(theme::surface(), if capsule_hot { TEXT } else { theme::muted() }, a), DT_LEFT | DT_END_ELLIPSIS);
             let mut rr = RECT { left: w - px(26.0), top: 0, right: w - px(8.0), bottom: h };
-            text(hdc, "▾", &mut rr, mix(SURFACE, MUTED, a), DT_CENTER);
+            text(hdc, "▾", &mut rr, mix(theme::surface(), theme::muted(), a), DT_CENTER);
         } else if let Some(l) = &layout {
             let a = ((open - 0.5) / 0.5).clamp(0.0, 1.0);
             // Kopf
             let head = rc(l.head);
-            fill_circle(hdc, head.left + px(5.0), (head.top + head.bottom) / 2, px(4.0), mix(SURFACE, if v.live { OK } else { WARN }, a));
+            fill_circle(hdc, head.left + px(5.0), (head.top + head.bottom) / 2, px(4.0), mix(theme::surface(), if v.live { OK } else { WARN }, a));
             SelectObject(hdc, f_title.into());
             let head_txt = if v.live { format!("Verbunden mit {}", v.host) } else { format!("Warte auf Bild von {} …", v.host) };
             let mut rr = RECT { left: head.left + px(18.0), top: head.top, right: head.right - px(170.0), bottom: head.bottom };
-            text(hdc, &head_txt, &mut rr, mix(SURFACE, TEXT, a), DT_LEFT | DT_END_ELLIPSIS);
+            text(hdc, &head_txt, &mut rr, mix(theme::surface(), TEXT, a), DT_LEFT | DT_END_ELLIPSIS);
             SelectObject(hdc, f_small.into());
             let stats = format!("{:.0} fps · {:.0} ms · {:.1} Mbit/s", v.fps, v.latency_ms, v.mbps);
             let mut rr = RECT { left: head.right - px(230.0), top: head.top, right: head.right, bottom: head.bottom };
-            text(hdc, &stats, &mut rr, mix(SURFACE, MUTED, a), DT_RIGHT);
+            text(hdc, &stats, &mut rr, mix(theme::surface(), theme::muted(), a), DT_RIGHT);
 
             for (i, it) in l.items.iter().enumerate() {
                 let delay = (i as f32 * 0.012).min(0.4);
@@ -236,7 +236,7 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
                 r.bottom += lift;
                 let hot = hover == Some(i) && it.enabled && it.action != Action::None;
                 let flashed = flash.iter().any(|(fi, at)| *fi == i && at.elapsed() < Duration::from_millis(180));
-                let fade = |c: Rgb| mix(SURFACE, c, ka);
+                let fade = |c: Rgb| mix(theme::surface(), c, ka);
                 match it.kind {
                     Kind::Heading => {
                         SelectObject(hdc, f_small.into());
@@ -245,7 +245,7 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
                             text(hdc, &it.sub, &mut t, fade(WARN), DT_LEFT | DT_END_ELLIPSIS);
                         } else {
                             let mut t = r;
-                            text(hdc, &it.label, &mut t, fade(MUTED), DT_LEFT | DT_END_ELLIPSIS);
+                            text(hdc, &it.label, &mut t, fade(theme::muted()), DT_LEFT | DT_END_ELLIPSIS);
                             if !it.sub.is_empty() {
                                 let mut t2 = r;
                                 SelectObject(hdc, f_text.into());
@@ -254,42 +254,42 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
                         }
                     }
                     Kind::Tile => {
-                        let base = if flashed { mix(CARD_HOT, ACCENT, 0.4) } else if hot { CARD_HOT } else { CARD };
+                        let base = if flashed { mix(theme::card_hot(), theme::accent(), 0.4) } else if hot { theme::card_hot() } else { theme::card() };
                         fill_round(hdc, &r, fade(base), px(12.0));
-                        let ic = if !it.enabled { mix(base, MUTED, 0.6) } else if it.on { mix(TEXT, ACCENT, 0.35) } else { MUTED };
+                        let ic = if !it.enabled { mix(base, theme::muted(), 0.6) } else if it.on { mix(TEXT, theme::accent(), 0.35) } else { theme::muted() };
                         SelectObject(hdc, f_icon.into());
                         let mut ri = RECT { left: r.left + px(10.0), top: r.top + px(6.0), right: r.left + px(40.0), bottom: r.top + px(32.0) };
                         text(hdc, it.icon, &mut ri, fade(ic), DT_LEFT);
                         if it.value >= 0.0 {
                             let track = RECT { left: r.left + px(42.0), top: r.top + px(16.0), right: r.right - px(10.0), bottom: r.top + px(21.0) };
-                            fill_round(hdc, &track, fade(mix(base, BG, 0.6)), px(3.0));
+                            fill_round(hdc, &track, fade(mix(base, theme::bg(), 0.6)), px(3.0));
                             let fw = ((track.right - track.left) as f32 * it.value.clamp(0.0, 1.0)) as i32;
                             if fw > px(3.0) {
                                 let f = RECT { right: track.left + fw, ..track };
-                                fill_round(hdc, &f, fade(ACCENT), px(3.0));
+                                fill_round(hdc, &f, fade(theme::accent()), px(3.0));
                             }
                         }
                         SelectObject(hdc, f_text.into());
                         let mut rt = RECT { left: r.left + px(10.0), top: r.top + px(33.0), right: r.right - px(6.0), bottom: r.top + px(48.0) };
-                        text(hdc, &it.label, &mut rt, fade(if it.enabled { TEXT } else { MUTED }), DT_LEFT | DT_END_ELLIPSIS);
+                        text(hdc, &it.label, &mut rt, fade(if it.enabled { TEXT } else { theme::muted() }), DT_LEFT | DT_END_ELLIPSIS);
                         SelectObject(hdc, f_small.into());
                         let mut rs = RECT { left: r.left + px(10.0), top: r.top + px(46.0), right: r.right - px(6.0), bottom: r.top + px(60.0) };
-                        text(hdc, &it.sub, &mut rs, fade(MUTED), DT_LEFT | DT_END_ELLIPSIS);
+                        text(hdc, &it.sub, &mut rs, fade(theme::muted()), DT_LEFT | DT_END_ELLIPSIS);
                         if it.on {
                             let bar = RECT { left: r.left + px(10.0), top: r.bottom - px(3.0), right: r.right - px(10.0), bottom: r.bottom - px(1.0) };
-                            fill_round(hdc, &bar, fade(ACCENT), px(1.0));
+                            fill_round(hdc, &bar, fade(theme::accent()), px(1.0));
                         }
                     }
                     Kind::Chip => {
-                        let base = if it.on { ACCENT_DIM } else if flashed { mix(CARD_HOT, ACCENT, 0.4) } else if hot { CARD_HOT } else { CARD };
+                        let base = if it.on { theme::accent_dim() } else if flashed { mix(theme::card_hot(), theme::accent(), 0.4) } else if hot { theme::card_hot() } else { theme::card() };
                         if it.on {
-                            fill_round(hdc, &r, fade(ACCENT), px(10.0));
+                            fill_round(hdc, &r, fade(theme::accent()), px(10.0));
                             let inner = RECT { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.bottom - 1 };
                             fill_round(hdc, &inner, fade(base), px(10.0));
                         } else {
                             fill_round(hdc, &r, fade(base), px(10.0));
                         }
-                        let col = if !it.enabled && !it.on { MUTED } else { TEXT };
+                        let col = if !it.enabled && !it.on { theme::muted() } else { TEXT };
                         SelectObject(hdc, f_text.into());
                         if it.sub.is_empty() || it.action == Action::Close {
                             let mut t = r;
@@ -299,7 +299,7 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
                             text(hdc, &it.label, &mut t, fade(col), DT_CENTER);
                             SelectObject(hdc, f_small.into());
                             let mut t2 = RECT { top: r.top + (r.bottom - r.top) / 2, bottom: r.bottom - px(3.0), ..r };
-                            text(hdc, &it.sub, &mut t2, fade(MUTED), DT_CENTER);
+                            text(hdc, &it.sub, &mut t2, fade(theme::muted()), DT_CENTER);
                         }
                     }
                     Kind::Slider => {
@@ -307,19 +307,19 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
                         let knob = px(9.0);
                         let (a0, b0) = (r.left + knob, r.right - knob);
                         let track = RECT { left: a0, top: cy - px(3.0), right: b0, bottom: cy + px(3.0) };
-                        fill_round(hdc, &track, fade(BORDER), px(3.0));
+                        fill_round(hdc, &track, fade(theme::border()), px(3.0));
                         let x = a0 + ((b0 - a0) as f32 * it.value.clamp(0.0, 1.0)) as i32;
                         if x > a0 + px(2.0) {
-                            fill_round(hdc, &RECT { right: x, ..track }, fade(if it.enabled { ACCENT } else { MUTED }), px(3.0));
+                            fill_round(hdc, &RECT { right: x, ..track }, fade(if it.enabled { theme::accent() } else { theme::muted() }), px(3.0));
                         }
-                        fill_circle(hdc, x, cy, if drag { knob } else { knob - px(1.0) }, fade(if it.enabled { TEXT } else { MUTED }));
+                        fill_circle(hdc, x, cy, if drag { knob } else { knob - px(1.0) }, fade(if it.enabled { TEXT } else { theme::muted() }));
                     }
                     Kind::Button => {
-                        let base = if !it.enabled { CARD } else if hot { ACCENT } else { ACCENT_DIM };
+                        let base = if !it.enabled { theme::card() } else if hot { theme::accent() } else { theme::accent_dim() };
                         fill_round(hdc, &r, fade(base), px(10.0));
                         SelectObject(hdc, f_text.into());
                         let mut t = r;
-                        text(hdc, &it.label, &mut t, fade(if it.enabled { TEXT } else { MUTED }), DT_CENTER);
+                        text(hdc, &it.label, &mut t, fade(if it.enabled { TEXT } else { theme::muted() }), DT_CENTER);
                         if !it.sub.is_empty() {
                             SelectObject(hdc, f_small.into());
                             let mut t2 = RECT { left: r.left + px(12.0), ..r };
@@ -327,7 +327,7 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
                         }
                     }
                     Kind::Danger => {
-                        let base = mix(CARD, BAD, if hot { 0.55 } else { 0.3 });
+                        let base = mix(theme::card(), BAD, if hot { 0.55 } else { 0.3 });
                         fill_round(hdc, &r, fade(base), px(10.0));
                         SelectObject(hdc, f_text.into());
                         let mut t = r;

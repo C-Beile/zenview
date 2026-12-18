@@ -26,6 +26,7 @@ const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-
 const ASSETS: &[(&str, &str, &str)] = &[
     ("/css/theme.css", include_str!("../web/css/theme.css"), "text/css; charset=utf-8"),
     ("/css/app.css", include_str!("../web/css/app.css"), "text/css; charset=utf-8"),
+    ("/js/theme.js", include_str!("../web/js/theme.js"), "application/javascript; charset=utf-8"),
     ("/js/core.js", include_str!("../web/js/core.js"), "application/javascript; charset=utf-8"),
     ("/js/connect.js", include_str!("../web/js/connect.js"), "application/javascript; charset=utf-8"),
     ("/js/host.js", include_str!("../web/js/host.js"), "application/javascript; charset=utf-8"),
@@ -415,6 +416,11 @@ impl Ui {
                 self.backend.vdisplay_add(w, h, hz)?;
                 Ok(json!({}))
             }
+            (true, "/api/theme") => {
+                // Akzentfarbe (beliebig); die Antwort enthält die lesbar gemachte Farbe
+                let c = zenview_proto::theme::set_accent(&b.value)?;
+                Ok(json!({ "accent": zenview_proto::theme::hex(c) }))
+            }
             (true, "/api/vdisplay/remove") => {
                 self.backend.vdisplay_remove()?;
                 Ok(json!({}))
@@ -460,6 +466,7 @@ impl Ui {
             "audio": self.backend.audio_info(),
             "camera": self.backend.camera_info(),
             "vdisplay": self.backend.vdisplay_info(),
+            "accent": zenview_proto::theme::hex(zenview_proto::theme::accent_color()),
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),
             "host_settings": entries(hs.entries()),

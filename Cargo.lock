@@ -5652,7 +5652,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-app"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5673,7 +5673,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-audio"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "log",
@@ -5683,7 +5683,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-cam"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "libloading 0.9.1",
@@ -5694,7 +5694,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-client"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5712,7 +5712,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-host"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5730,7 +5730,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-link"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "bytes",
  "hex",
@@ -5745,7 +5745,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-proto"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "base64 0.23.1",
  "blake2 0.10.6",
@@ -5765,7 +5765,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-tray"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "log",
  "windows 0.61.3",
@@ -5773,7 +5773,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-ui"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "hex",
  "igd-next",
@@ -5788,7 +5788,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-vcam"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "windows 0.61.3",
  "windows-core 0.61.2",
@@ -5797,7 +5797,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-vdd"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "log",
