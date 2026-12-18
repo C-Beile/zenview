@@ -137,9 +137,32 @@ fn open_window(url: &str) {
     }
 }
 
+/// Schreibt Abstürze (Panik oder Windows-Ausnahme) in zenview.log, bevor das Programm endet.
+fn install_crash_log() {
+    std::panic::set_hook(Box::new(|info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        log::error!("ABSTURZ (Panik): {info}\n{bt}");
+        show_error(&format!("Zenview ist abgestürzt:\n\n{info}\n\nDetails stehen in zenview.log (Ordner zenview-data neben der EXE)."));
+    }));
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Diagnostics::Debug::{SetUnhandledExceptionFilter, EXCEPTION_POINTERS};
+        unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
+            let rec = unsafe { &*(*info).ExceptionRecord };
+            let msg = format!("ABSTURZ (Windows-Ausnahme): Code 0x{:08X} an Adresse 0x{:X}\n", rec.ExceptionCode.0 as u32, rec.ExceptionAddress as usize);
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(config_dir().join("zenview.log")) {
+                let _ = f.write_all(msg.as_bytes());
+            }
+            0 // EXCEPTION_CONTINUE_SEARCH: Windows beendet das Programm wie gewohnt
+        }
+        SetUnhandledExceptionFilter(Some(filter));
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     init_logging();
+    install_crash_log();
 
     // Stream-Fenster / Kommandozeilen-Client
     #[cfg(windows)]

@@ -1,6 +1,8 @@
-## Zenview v0.1.4 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
+## Zenview v0.1.5 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
 
-**Neu in v0.1.4:** Die Versionsnummer unter „Info“ stimmt jetzt (bisher zeigten alle Versionen „0.1.0“ – **beide Seiten bitte v0.1.4 nehmen und unter Info prüfen**). Ist der Standardport 47990 belegt (z. B. durch Sunshine), nimmt Zenview automatisch den nächsten freien. Läuft der Host-Server nicht, steht das rot im Tab „Hosten“, und der Client bekommt eine klare Meldung statt „Host hat nicht geantwortet“.
+**Neu in v0.1.5 (Diagnose für „Verbinden geht nicht“):** Scheitert der Aufbau von Bildaufnahme/Encoder am Host, bekommt der Client jetzt den genauen Grund („Host-Fehler: NVENC-Encoder konnte nicht gestartet werden …“) und der Host zeigt ihn unter „Letzte Ereignisse“. Abstürze (Panik oder Windows-Ausnahme) werden in `zenview-data\zenview.log` protokolliert, bei Panik erscheint ein Fenster. Jeder Schritt des Sitzungsaufbaus steht im Log.
+
+**v0.1.4:** Die Versionsnummer unter „Info“ stimmt jetzt (bisher zeigten alle Versionen „0.1.0“ – **beide Seiten bitte v0.1.4 nehmen und unter Info prüfen**). Ist der Standardport 47990 belegt (z. B. durch Sunshine), nimmt Zenview automatisch den nächsten freien. Läuft der Host-Server nicht, steht das rot im Tab „Hosten“, und der Client bekommt eine klare Meldung statt „Host hat nicht geantwortet“.
 
 **v0.1.3:** Genaue Fehlermeldungen beim Koppeln (keine Einladung / abgelaufen / falsche PIN / am Host nicht zugelassen), Bereich „Letzte Ereignisse“ am Host, Einladungen standardmäßig 15 Minuten gültig, Bestätigung am Host 90 s statt 40 s.
 

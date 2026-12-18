@@ -4,7 +4,7 @@ use crate::banner::Banner;
 use crate::gfx::{self, Acquired, Capture, CursorUpdate, ToNv12};
 use crate::input::Injector;
 use crate::nvenc::Encoder;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use zenview_proto::control::*;
 use zenview_proto::media::{MediaCrypto, KIND_HELLO, KIND_VIDEO};
 use zenview_proto::session::*;
@@ -17,6 +17,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+
+struct Prepared {
+    monitors: Vec<gfx::Monitor>,
+    idx: usize,
+    w: u32,
+    h: u32,
+    fps: u32,
+    bitrate: u32,
+    dev: windows::Win32::Graphics::Direct3D11::ID3D11Device,
+    ctx: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+    bgra: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
+    conv: ToNv12,
+    encoder: Encoder,
+}
 
 pub struct Config {
     pub port: u16,
@@ -70,6 +84,39 @@ impl Server {
         }
     }
 
+    fn prepare(&self, hello: &ClientHello) -> Result<Prepared> {
+        log::info!("Schritt: Monitore ermitteln");
+        let monitors = gfx::enumerate_monitors().context("Monitore konnten nicht ermittelt werden")?;
+        if monitors.is_empty() {
+            return Err(anyhow!("Es wurde kein Monitor gefunden"));
+        }
+        let idx = hello.monitor as usize;
+        let mon = monitors.get(idx).ok_or_else(|| anyhow!("Monitor {} existiert nicht (vorhanden: {})", hello.monitor, monitors.len()))?;
+        log::info!("Monitor {idx}: {} {}x{} @ {} Hz", mon.name, mon.width(), mon.height(), mon.refresh_hz);
+        let st = &self.cfg.settings;
+        // Zielauflösung: nie hochskalieren, Seitenverhältnis bleibt, NV12 braucht gerade Maße.
+        let (nw, nh) = (mon.width(), mon.height());
+        let (w, h) = if hello.target_height >= 240 && hello.target_height < nh {
+            let h = hello.target_height & !1;
+            (((nw as u64 * h as u64 / nh as u64) as u32) & !1, h)
+        } else {
+            (nw & !1, nh & !1)
+        };
+        let fps = (hello.max_fps as u32).clamp(10, st.max_fps as u32);
+        let bitrate = hello.bitrate_kbps.clamp(1_000, st.max_bitrate_mbps * 1000);
+
+        log::info!("Schritt: D3D11-Gerät auf dem Adapter des Monitors");
+        let (dev, ctx) = gfx::create_device(&mon.adapter).context("Grafikgerät (Direct3D 11) konnte nicht erstellt werden")?;
+        log::info!("Schritt: Capture-Textur");
+        let bgra = gfx::create_texture(&dev, mon.width(), mon.height(), DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET).context("Capture-Textur konnte nicht erstellt werden")?;
+        log::info!("Schritt: NV12-Konverter (VideoProcessor)");
+        let conv = ToNv12::new(&dev, &ctx, &bgra, mon.width(), mon.height(), w, h).context("Farbkonverter (D3D11 VideoProcessor) konnte nicht erstellt werden")?;
+        log::info!("Schritt: NVENC-Encoder");
+        let encoder = Encoder::new(&dev, &conv.nv12, w, h, fps, bitrate).context("NVENC-Encoder konnte nicht gestartet werden (NVIDIA-Grafikkarte und Treiber mind. 531.61 nötig; der Monitor muss an der NVIDIA-GPU hängen)")?;
+        log::info!("Aufbau fertig");
+        Ok(Prepared { monitors, idx, w, h, fps, bitrate, dev, ctx, bgra, conv, encoder })
+    }
+
     fn run_session(self: &Arc<Self>, stream: TcpStream, est: Established) -> Result<()> {
         let (tx, mut rx) = split(stream, &est)?;
         let tx = Arc::new(Mutex::new(tx));
@@ -83,25 +130,20 @@ impl Server {
         let peer_name = format!("{} ({})", auth.friend, auth.device);
         log::info!("Sitzung mit '{peer_name}' (Monitor {}, {} fps, {} kbit/s)", hello.monitor, hello.max_fps, hello.bitrate_kbps);
 
-        let monitors = gfx::enumerate_monitors()?;
-        let mon = monitors.get(hello.monitor as usize).ok_or_else(|| anyhow!("Monitor {} existiert nicht", hello.monitor))?;
-        let st = &self.cfg.settings;
-        // Zielauflösung: nie hochskalieren, Seitenverhältnis bleibt, NV12 braucht gerade Maße.
-        let (nw, nh) = (mon.width(), mon.height());
-        let (w, h) = if hello.target_height >= 240 && hello.target_height < nh {
-            let h = hello.target_height & !1;
-            (((nw as u64 * h as u64 / nh as u64) as u32) & !1, h)
-        } else {
-            (nw & !1, nh & !1)
+        // Aufbau von Capture/Konverter/Encoder. Schlägt ein Schritt fehl, erfährt der Client den Grund
+        // (statt nur „keine Antwort“), und der Host protokolliert ihn.
+        let prep = self.prepare(&hello);
+        let Prepared { monitors, idx, w, h, fps, bitrate, dev, ctx, bgra, conv, encoder } = match prep {
+            Ok(p) => p,
+            Err(e) => {
+                let msg = format!("{e:#}");
+                self.access.event(format!("Sitzung mit {peer_name} konnte nicht starten: {msg}"));
+                let _ = tx.lock().unwrap().send(&HostMsg::Bye(format!("Host-Fehler: {msg}")));
+                return Err(e);
+            }
         };
-        let fps = (hello.max_fps as u32).clamp(10, st.max_fps as u32);
-        let bitrate = hello.bitrate_kbps.clamp(1_000, st.max_bitrate_mbps * 1000);
-
-        let (dev, ctx) = gfx::create_device(&mon.adapter)?;
-        let bgra = gfx::create_texture(&dev, mon.width(), mon.height(), DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET)?;
-        let conv = ToNv12::new(&dev, &ctx, &bgra, mon.width(), mon.height(), w, h)?;
-        let encoder = Encoder::new(&dev, &conv.nv12, w, h, fps, bitrate)?;
-
+        let mon = &monitors[idx];
+        let st = &self.cfg.settings;
         let welcome = Welcome {
             host_name: self.access.host_name(),
             monitors: monitors
@@ -110,6 +152,7 @@ impl Server {
                 .collect(),
             stream: StreamInfo { monitor: mon.index, width: w, height: h, fps: fps as u8, bitrate_kbps: bitrate },
         };
+        log::info!("Schritt: Welcome senden ({w}x{h} @ {fps} fps, {bitrate} kbit/s)");
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
 
         let banner = Banner::show(format!("Zenview: „{peer_name}“ ist mit diesem PC verbunden"));
