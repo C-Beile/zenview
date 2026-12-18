@@ -69,10 +69,12 @@ Windows SmartScreen kann warnen, weil die EXE nicht signiert ist („Weitere Inf
 ### Was drin ist
 - Oberfläche, Freunde einladen (eigene PIN pro Person), jedes Gerät gehört genau einem Freund, Gerätelimit, Sperren/Entfernen, Freigabe am Host
 - Ende-zu-Ende-Verschlüsselung, Schlüssel per Windows-DPAPI an Gerät und Benutzerkonto gebunden
-- Ein Monitor, Tastatur/Maus/Gamepad, Einstellungen
+- Mehrere Monitore in mehreren Fenstern, Tastatur/Maus/Gamepad, Dashboard im Stream, Einstellungen
+- Ton Host → Client, Mikrofon Client → Host (braucht virtuelles Audiokabel am Host)
+- Webcam Client → Host (experimentell, Windows 11, siehe oben)
 
 ### Was fehlt
-Ton, Mikrofon, Webcam, mehrere/virtuelle Monitore, LAN-Suche.
+Virtuelle Monitore (brauchen einen Treiber), LAN-Suche. Die Webcam ist noch nicht bestätigt (siehe oben).
 
 ### Bitte melden
 Fehlermeldungen, `zenview-data\zenview.log` (neben der EXE), GPU-Modelle und die Werte aus der Titelzeile des Stream-Fensters.
