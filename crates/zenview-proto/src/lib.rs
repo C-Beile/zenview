@@ -19,12 +19,13 @@ pub mod protect;
 pub mod session;
 pub mod settings;
 pub mod store;
+pub mod theme;
 pub mod video;
 
 pub use error::{Error, Result};
 
 /// Protokollversion. Wird im Verbindungs-Preamble geprüft.
-pub const PROTOCOL_VERSION: u8 = 3;
+pub const PROTOCOL_VERSION: u8 = 4;
 /// Standard-Port (TCP für Steuerung, UDP für Medien).
 pub const DEFAULT_PORT: u16 = 47990;
 

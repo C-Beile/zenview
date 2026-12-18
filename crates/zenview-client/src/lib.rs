@@ -3,6 +3,7 @@
 
 pub mod convert;
 pub mod state;
+pub mod dash_layout;
 #[cfg(windows)]
 mod decode;
 #[cfg(windows)]

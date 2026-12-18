@@ -19,6 +19,8 @@ pub struct Monitor {
     /// Position/Größe auf dem virtuellen Desktop (physische Pixel, DPI-aware).
     pub rect: RECT,
     pub refresh_hz: u32,
+    /// Virtueller Monitor (Zenview-Treiber für virtuelle Bildschirme)
+    pub virt: bool,
 }
 
 impl Monitor {
@@ -36,6 +38,12 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
     let mut ai = 0;
     while let Ok(adapter) = unsafe { factory.EnumAdapters1(ai) } {
         ai += 1;
+        let adapter_name = unsafe { adapter.GetDesc1() }
+            .map(|d| {
+                let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+                String::from_utf16_lossy(&d.Description[..end])
+            })
+            .unwrap_or_default();
         let mut oi = 0;
         while let Ok(output) = unsafe { adapter.EnumOutputs(oi) } {
             oi += 1;
@@ -60,6 +68,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
                 output,
                 rect: desc.DesktopCoordinates,
                 refresh_hz: hz.max(1),
+                virt: crate::vdd::is_virtual_output(&name, &adapter_name),
             });
         }
     }
@@ -67,6 +76,15 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>> {
         return Err(anyhow!("keine aktiven Monitore gefunden"));
     }
     Ok(list)
+}
+
+/// Aktuelle Mausposition auf dem Desktop (physische Pixel).
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some((p.x, p.y))
 }
 
 pub fn create_device(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {

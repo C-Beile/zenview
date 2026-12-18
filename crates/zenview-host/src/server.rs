@@ -303,7 +303,7 @@ impl Server {
             host_name: self.access.host_name(),
             monitors: monitors
                 .iter()
-                .map(|m| MonitorInfo { index: m.index, name: m.name.clone(), width: m.width(), height: m.height(), refresh_hz: m.refresh_hz })
+                .map(|m| MonitorInfo { index: m.index, name: m.name.clone(), width: m.width(), height: m.height(), refresh_hz: m.refresh_hz, x: m.rect.left, y: m.rect.top, virt: m.virt })
                 .collect(),
             stream: StreamInfo { monitor: mon.index, width: w, height: h, fps: fps as u8, bitrate_kbps: bitrate },
             features: feats,
@@ -366,6 +366,25 @@ impl Server {
                 let vol = std::sync::atomic::AtomicU8::new(100);
                 if let Err(e) = zenview_audio::render(&dev, true, &|| stop.load(Ordering::Relaxed), &jitter, &vol) {
                     log::warn!("Mikrofon-Ausgabe beendet: {e:#}");
+                }
+            })?);
+        }
+
+        // Mauszeiger-Position an den Client melden (für den nahtlosen Wechsel zwischen Monitor-Fenstern)
+        {
+            let (stop, tx) = (stop.clone(), tx.clone());
+            audio_threads.push(std::thread::Builder::new().name("cursor-pos".into()).spawn(move || {
+                let mut last = (i32::MIN, i32::MIN);
+                while !stop.load(Ordering::Relaxed) {
+                    if let Some(p) = gfx::cursor_pos() {
+                        if p != last {
+                            last = p;
+                            if tx.lock().unwrap().send(&HostMsg::CursorPos { x: p.0, y: p.1 }).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(33));
                 }
             })?);
         }

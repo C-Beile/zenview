@@ -22,6 +22,11 @@ pub struct MonitorInfo {
     pub width: u32,
     pub height: u32,
     pub refresh_hz: u32,
+    /// Position des Monitors auf dem Host-Desktop (linke obere Ecke, Pixel; kann negativ sein).
+    pub x: i32,
+    pub y: i32,
+    /// Virtueller Monitor (Zenview-Treiber für virtuelle Bildschirme)
+    pub virt: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -100,6 +105,10 @@ pub enum ClientMsg {
     /// Client hat Bilder verloren und braucht ein neues Keyframe.
     RequestIdr,
     Ping(u64),
+    /// Einen virtuellen Monitor anlegen (der Host muss das erlaubt/bestätigt haben).
+    VdisplayAdd { width: u32, height: u32, hz: u32 },
+    /// Den zuletzt angelegten virtuellen Monitor entfernen.
+    VdisplayRemove,
     Bye,
 }
 
@@ -109,5 +118,11 @@ pub enum HostMsg {
     Pong(u64),
     CursorShape(CursorShape),
     CursorVisible(bool),
+    /// Position des Host-Mauszeigers auf dem Desktop (Pixel) – für den nahtlosen Wechsel zwischen Fenstern.
+    CursorPos { x: i32, y: i32 },
+    /// Neue Monitorliste (nach Anlegen/Entfernen virtueller Monitore).
+    Monitors(Vec<MonitorInfo>),
+    /// Antwort auf `VdisplayAdd`/`VdisplayRemove`: ok oder Grund der Ablehnung.
+    VdisplayResult { ok: bool, note: String },
     Bye(String),
 }

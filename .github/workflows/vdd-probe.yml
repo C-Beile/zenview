@@ -19,7 +19,7 @@ jobs:
           Write-Host "Neuester Tag: $tag"
           gh release view $tag --repo VirtualDrivers/Virtual-Display-Driver --json assets --jq '.assets[] | [.name, .size, .digest] | @tsv'
           New-Item -ItemType Directory -Force vdd | Out-Null
-          gh release download $tag --repo VirtualDrivers/Virtual-Display-Driver --pattern '*Driver.Only*x64*' --dir vdd
+          gh release download $tag --repo VirtualDrivers/Virtual-Display-Driver --pattern 'VirtualDisplayDriver-x64.Driver.Only.zip' --dir vdd
           Get-ChildItem vdd | Format-Table Name, Length
           foreach ($f in Get-ChildItem vdd -Filter *.zip) {
             Write-Host ("SHA256 " + $f.Name + " = " + (Get-FileHash $f.FullName -Algorithm SHA256).Hash)

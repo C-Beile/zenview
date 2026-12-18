@@ -50,7 +50,7 @@ fn pair_connect_and_udp_through_link() {
                         if let Ok(adm) = hostnet::admit(&a, &mut tx, &mut rx, &est) {
                             let _ = tx.send(&HostMsg::Welcome(Welcome {
                                 host_name: "H".into(),
-                                monitors: vec![MonitorInfo { index: 0, name: "m".into(), width: 1280, height: 720, refresh_hz: 60 }],
+                                monitors: vec![MonitorInfo { index: 0, name: "m".into(), width: 1280, height: 720, refresh_hz: 60, x: 0, y: 0, virt: false }],
                                 stream: StreamInfo { monitor: 0, width: 1280, height: 720, fps: 60, bitrate_kbps: 1000 },
                                 features: 0,
                             note: String::new(),
