@@ -21,6 +21,9 @@ jobs:
           Write-Host ("Windows: " + [System.Environment]::OSVersion.VersionString)
           Get-Service FrameServer -ErrorAction SilentlyContinue | Format-List Name, Status, StartType
           try { Start-Service FrameServer -ErrorAction Stop; Write-Host "FrameServer gestartet" } catch { Write-Host ("FrameServer-Start: " + $_.Exception.Message) }
+          Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam" -ErrorAction SilentlyContinue | Format-List Value
+          Get-ItemProperty "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam" -ErrorAction SilentlyContinue | Format-List Value
+          whoami /groups | Select-String "Mandatory|Integrity"
           cargo test -p zenview-cam --test vcam_e2e -- --ignored --nocapture
           Write-Host "--- Ereignisse (Kamera/Frame Server) ---"
           Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'FrameServer|Camera|Service Control' -or $_.Message -match 'Frame' } | Select-Object -First 15 | Format-List TimeCreated, ProviderName, Id, Message

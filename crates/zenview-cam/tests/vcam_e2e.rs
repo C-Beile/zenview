@@ -30,9 +30,13 @@ fn virtual_camera_end_to_end() {
             // Diagnose: mehrere Anmeldearten probieren und ausgeben, welche der Windows-Dienst akzeptiert
             let mut cam = None;
             let mut errors = Vec::new();
-            for (all_users, system_lifetime) in [(false, false), (true, false), (false, true), (true, true)] {
-                let opts = vcam::StartOptions { all_users, system_lifetime };
+            for (all_users, system_lifetime, bogus_source) in [(false, false, true), (false, false, false), (true, false, false), (false, true, false), (true, true, false)] {
+                let opts = vcam::StartOptions { all_users, system_lifetime, bogus_source };
                 match vcam::VirtualCamera::start_with(opts) {
+                    Ok(c) if bogus_source => {
+                        println!("(Fehlerkennung) bogus-CLSID wurde akzeptiert");
+                        drop(c);
+                    }
                     Ok(c) => {
                         println!("virtuelle Kamera gestartet mit {opts:?}");
                         cam = Some(c);

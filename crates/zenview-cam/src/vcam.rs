@@ -135,11 +135,13 @@ pub struct VirtualCamera {
 pub struct StartOptions {
     pub all_users: bool,
     pub system_lifetime: bool,
+    /// Nur Diagnose: eine nicht registrierte Klassen-ID angeben (zeigt, ob der Fehler vor dem Laden unserer DLL entsteht)
+    pub bogus_source: bool,
 }
 
 impl Default for StartOptions {
     fn default() -> Self {
-        StartOptions { all_users: false, system_lifetime: false }
+        StartOptions { all_users: false, system_lifetime: false, bogus_source: false }
     }
 }
 
@@ -170,7 +172,7 @@ impl VirtualCamera {
             let create: libloading::Symbol<CreateFn> =
                 lib.get(b"MFCreateVirtualCamera\0").context("MFCreateVirtualCamera nicht vorhanden (Windows 11 nötig)")?;
             let name = wide(crate::CAMERA_NAME);
-            let src = wide(crate::SOURCE_CLSID);
+            let src = wide(if opts.bogus_source { "{11111111-2222-3333-4444-555555555555}" } else { crate::SOURCE_CLSID });
             let mut raw: *mut c_void = std::ptr::null_mut();
             let hr = create(
                 MFVirtualCameraType_SoftwareCameraSource,
