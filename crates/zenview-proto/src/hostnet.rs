@@ -24,11 +24,26 @@ pub fn accept(mut stream: TcpStream, access: &Arc<AccessController>) -> Result<A
     stream.set_nodelay(true)?;
     match read_preamble(&mut stream)? {
         Mode::Pair => {
-            let pin = access.begin_pairing_attempt()?;
+            let pin = match access.begin_pairing_attempt() {
+                Ok(p) => p,
+                Err(e) => {
+                    let why = match &e {
+                        Error::Protocol(m) => m.clone(),
+                        other => other.to_string(),
+                    };
+                    access.event(format!("Koppelversuch abgewiesen: {why}"));
+                    crate::pairing::send_refusal(&mut stream, &why);
+                    return Err(e);
+                }
+            };
             let me = PeerInfo { public: access.keys()?.public, name: access.host_name() };
-            // Der Host darf bis ~40 s auf die Bestätigung des Bedieners warten.
-            stream.set_read_timeout(Some(Duration::from_secs(60)))?;
-            let client = pair_responder(&mut stream, &pin, &me, |peer| access.approve_pairing(peer))?;
+            // Der Host darf bis ~90 s auf die Bestätigung des Bedieners warten.
+            stream.set_read_timeout(Some(Duration::from_secs(110)))?;
+            let client = pair_responder(&mut stream, &pin, &me, |peer| access.approve_pairing_why(peer))
+                .map_err(|e| {
+                    access.event(format!("Koppelversuch fehlgeschlagen: {e}"));
+                    e
+                })?;
             Ok(Accepted::Paired(client.name))
         }
         Mode::Session => {
@@ -53,6 +68,7 @@ pub fn admit(access: &Arc<AccessController>, tx: &mut SecureSender, rx: &mut Sec
         _ => return Err(Error::Protocol("erwartete Hello".into())),
     };
     let mut reject = |reason: String| -> Error {
+        access.event(format!("Verbindung abgelehnt: {reason}"));
         let _ = tx.send(&HostMsg::Bye(reason.clone()));
         Error::Protocol(format!("Sitzung abgelehnt: {reason}"))
     };

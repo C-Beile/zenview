@@ -15,7 +15,7 @@ fn pair_once(host_pin: &str, client_pin: &str) -> (crate::Result<PeerInfo>, crat
     let t = thread::spawn(move || {
         let (mut s, _) = l.accept().unwrap();
         assert_eq!(read_preamble(&mut s).unwrap(), Mode::Pair);
-        pair_responder(&mut s, &host_pin, &PeerInfo { public: [1; 32], name: "Host".into() }, |_| true)
+        pair_responder(&mut s, &host_pin, &PeerInfo { public: [1; 32], name: "Host".into() }, |_| Ok(()))
     });
     let mut c = TcpStream::connect(addr).unwrap();
     write_preamble(&mut c, Mode::Pair).unwrap();
@@ -37,8 +37,41 @@ fn pairing_with_correct_pin() {
 #[test]
 fn pairing_with_wrong_pin_fails_on_both_sides() {
     let (c, h) = pair_once("123456", "654321");
-    assert!(c.is_err());
+    let msg = c.unwrap_err().to_string();
+    assert!(msg.contains("Falsche PIN"), "{msg}");
     assert!(h.is_err());
+}
+
+#[test]
+fn pairing_refusal_reason_reaches_client() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let t = thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        read_preamble(&mut s).unwrap();
+        pair_responder(&mut s, "123456", &PeerInfo { public: [1; 32], name: "Host".into() }, |_| Err("nicht zugelassen".into()))
+    });
+    let mut c = TcpStream::connect(addr).unwrap();
+    write_preamble(&mut c, Mode::Pair).unwrap();
+    let e = pair_initiator(&mut c, "123456", &PeerInfo { public: [2; 32], name: "Client".into() }).unwrap_err().to_string();
+    assert!(e.contains("nicht zugelassen"), "{e}");
+    assert!(t.join().unwrap().is_err());
+}
+
+#[test]
+fn pairing_without_invite_tells_client_why() {
+    use crate::access::{AccessController, ApprovalMode};
+    let dir = std::env::temp_dir().join(format!("zv-noinv-{}", std::process::id()));
+    let ac = AccessController::new(crate::store::Store::load_or_create_in(&dir, "host").unwrap(), ApprovalMode::Auto);
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let t = thread::spawn(move || crate::hostnet::accept(l.accept().unwrap().0, &ac).err().map(|e| e.to_string()));
+    let mut c = TcpStream::connect(addr).unwrap();
+    write_preamble(&mut c, Mode::Pair).unwrap();
+    let e = pair_initiator(&mut c, "123456", &PeerInfo { public: [2; 32], name: "C".into() }).unwrap_err().to_string();
+    assert!(e.contains("keine offene Einladung"), "{e}");
+    assert!(t.join().unwrap().is_some());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

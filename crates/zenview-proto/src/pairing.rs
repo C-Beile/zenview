@@ -51,19 +51,35 @@ fn start(pin: &str) -> (Spake2<Ed25519Group>, Vec<u8>) {
 pub fn pair_initiator<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo) -> Result<PeerInfo> {
     let (state, out) = start(pin);
     write_frame(s, &out)?;
-    let inbound = read_frame(s).map_err(|_| Error::PairingFailed)?;
+    let inbound = read_frame(s).map_err(|_| Error::Protocol("Der Host hat die Verbindung beendet, ohne zu antworten. Läuft dort dieselbe Zenview-Version?".into()))?;
+    // Der Host kann vor dem PIN-Austausch einen Grund melden (keine Einladung, abgelaufen …).
+    if let Some(reason) = inbound.strip_prefix(ERR_PREFIX) {
+        return Err(Error::Protocol(format!("Host: {}", String::from_utf8_lossy(reason))));
+    }
     let key = state.finish(&inbound).map_err(|_| Error::PairingFailed)?;
     let k = derive(&key);
     write_frame(s, &seal(&k, 1, me)?)?;
-    // Falsche PIN: Host bricht ab → EOF → hier PairingFailed.
-    let reply = read_frame(s).map_err(|_| Error::PairingFailed)?;
+    // Falsche PIN: der Host kann nicht entschlüsseln und bricht ab → EOF.
+    let reply = read_frame(s).map_err(|_| Error::Protocol("Falsche PIN – oder die Einladung ist abgelaufen bzw. die 3 Versuche sind verbraucht. Am Host eine neue Einladung erstellen.".into()))?;
+    if let Ok(info) = open(&k, 3, &reply) {
+        return Err(Error::Protocol(format!("Der Host hat das Koppeln abgelehnt: {}", info.name)));
+    }
     open(&k, 2, &reply)
+}
+
+/// Vor dem PIN-Austausch: der Host meldet einen Grund (unverschlüsselt, enthält keine Geheimnisse).
+pub const ERR_PREFIX: &[u8] = b"ZVERR:";
+
+pub fn send_refusal<S: Write>(s: &mut S, reason: &str) {
+    let mut m = ERR_PREFIX.to_vec();
+    m.extend_from_slice(reason.as_bytes());
+    let _ = write_frame(s, &m);
 }
 
 /// Host-Seite. `approve` wird erst aufgerufen, wenn die PIN stimmt; es entscheidet (ggf. nach
 /// Rückfrage am Host), ob und unter welchem Besitzer das Gerät aufgenommen wird. Nur bei `true`
 /// erhält der Client die Daten des Hosts.
-pub fn pair_responder<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo, approve: impl FnOnce(&PeerInfo) -> bool) -> Result<PeerInfo> {
+pub fn pair_responder<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo, approve: impl FnOnce(&PeerInfo) -> std::result::Result<(), String>) -> Result<PeerInfo> {
     let (state, out) = start(pin);
     let inbound = read_frame(s)?;
     write_frame(s, &out)?;
@@ -71,7 +87,9 @@ pub fn pair_responder<S: Read + Write>(s: &mut S, pin: &str, me: &PeerInfo, appr
     let k = derive(&key);
     let hello = read_frame(s)?;
     let peer = open(&k, 1, &hello)?; // schlägt bei falscher PIN fehl
-    if !approve(&peer) {
+    if let Err(reason) = approve(&peer) {
+        // Nach richtiger PIN darf der Client den Grund erfahren (verschlüsselt).
+        let _ = write_frame(s, &seal(&k, 3, &PeerInfo { public: [0; 32], name: reason })?);
         return Err(Error::PairingFailed);
     }
     write_frame(s, &seal(&k, 2, me)?)?;

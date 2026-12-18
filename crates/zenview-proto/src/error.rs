@@ -8,7 +8,7 @@ pub enum Error {
     Crypto(String),
     #[error("Protokollfehler: {0}")]
     Protocol(String),
-    #[error("Koppeln fehlgeschlagen (falsche PIN oder abgelehnt)")]
+    #[error("Koppeln fehlgeschlagen (falsche PIN?)")]
     PairingFailed,
     #[error("Gerät ist nicht gekoppelt")]
     NotPaired,

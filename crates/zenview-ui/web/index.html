@@ -114,7 +114,7 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
     <div id="invite-form" class="row">
       <input type="text" id="inv-name" placeholder="Name des Freundes" maxlength="32" style="flex:1;min-width:200px" list="friend-names">
       <datalist id="friend-names"></datalist>
-      <select id="inv-ttl"><option value="120">2 Minuten gültig</option><option value="300">5 Minuten gültig</option><option value="900">15 Minuten gültig</option></select>
+      <select id="inv-ttl"><option value="120">2 Minuten gültig</option><option value="300">5 Minuten gültig</option><option value="900" selected>15 Minuten gültig</option></select>
       <button class="btn" id="inv-go">Einladung erstellen</button>
     </div>
     <div id="invite-box" style="display:none">
@@ -124,6 +124,10 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
           <div class="small" style="margin-top:6px">Adresse für den Freund (je nachdem, wo er ist):<div id="inv-addr"></div></div></div>
         <div class="grow"></div><div class="row"><button class="btn sec" id="inv-copy">Einladung kopieren</button><button class="btn sec" id="inv-cancel">Abbrechen</button></div></div>
     </div>
+  </div>
+  <div class="card" id="events-card" style="display:none">
+    <h2>Letzte Ereignisse</h2>
+    <div id="events" class="small"></div>
   </div>
   <div class="card">
     <h2>Freunde &amp; Geräte</h2>
@@ -199,7 +203,7 @@ function render(){
   // Banner: Rückfragen + aktive Sitzung
   let b="";
   for(const p of h.pending){
-    b+=`<div class="banner"><div class="in row sp"><div><b>${esc(p.friend)}</b> (${esc(p.device)}) möchte ${p.kind==="pair"?"dieses neue Gerät koppeln":"sich jetzt verbinden"}.<span class="muted small"> (noch ca. ${Math.max(0,40-p.age_s)} s)</span></div>
+    b+=`<div class="banner"><div class="in row sp"><div><b>${esc(p.friend)}</b> (${esc(p.device)}) möchte ${p.kind==="pair"?"dieses neue Gerät koppeln":"sich jetzt verbinden"}.<span class="muted small"> (noch ca. ${Math.max(0,90-p.age_s)} s)</span></div>
       <div class="row"><button class="btn" onclick="act('decide',{number:${p.id},allow:true})">Zulassen</button><button class="btn sec" onclick="act('decide',{number:${p.id},allow:false})">Ablehnen</button></div></div></div>`;
   }
   if(h.session){
@@ -229,6 +233,9 @@ function render(){
   $("#invite-form").style.display=inv?"none":"flex";$("#invite-box").style.display=inv?"block":"none";
   if(inv){$("#inv-pin").textContent=inv.pin;$("#inv-for").textContent=inv.friend;$("#inv-left").textContent=inv.expires_in_s;$("#inv-att").textContent=inv.attempts_left;
     $("#inv-addr").innerHTML=addrLines()}
+  const ev=h.events||[];
+  $("#events-card").style.display=ev.length?"block":"none";
+  $("#events").innerHTML=ev.slice().reverse().map(e=>`<div><span class="muted">${new Date(e[0]*1000).toLocaleTimeString()}</span> ${esc(e[1])}</div>`).join("");
   if(!typing)renderFriends();
   renderSettings("#cs",s.client_settings,"settings/client",false);
   renderSettings("#hs",s.host_settings,"settings/host",true);
@@ -313,7 +320,7 @@ $("#inv-copy").onclick=()=>{const i=S.host.invite;if(!i)return;const r=S.reach,a
   copyText(`Zenview-Einladung von ${S.host.host_name}\nAdresse: ${a}\nPIN: ${i.pin}\n(PIN gilt ${Math.ceil(i.expires_in_s/60)} Min.; in Zenview: Verbinden → Neuen Host koppeln)`)};
 $("#inv-cancel").onclick=()=>act("invite/cancel",{});
 $("#pair-go").onclick=async()=>{
-  const b=$("#pair-go");b.disabled=true;$("#pair-note").textContent="Koppeln … (der Host muss ggf. noch bestätigen, bis zu 60 s)";
+  const b=$("#pair-go");b.disabled=true;$("#pair-note").textContent="Koppeln … (der Host muss ggf. noch bestätigen, bis zu 100 s)";
   try{const r=await api("client/pair",{addr:$("#pair-addr").value,pin:$("#pair-pin").value});
     toast("Gekoppelt mit „"+r.host+"“");$("#pair-note").textContent="";$("#pair-pin").value="";$("#pair-addr").value="";await refresh()}
   catch(e){toast(e.message,true);$("#pair-note").textContent=e.message}

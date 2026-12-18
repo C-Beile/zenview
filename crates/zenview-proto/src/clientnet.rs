@@ -47,8 +47,8 @@ pub fn pair(addr: &str, pin: &str, store: &mut Store) -> Result<String> {
     let sa = resolve(addr)?;
     let mut s = TcpStream::connect_timeout(&sa, Duration::from_secs(5))
         .map_err(|e| Error::Config(format!("Verbindung zu {sa} fehlgeschlagen: {e}. Läuft Zenview am Host? Ist der Port in der Firewall freigegeben?")))?;
-    // Der Host fragt ggf. nach, ob er das neue Gerät zulässt (bis ~40 s).
-    s.set_read_timeout(Some(Duration::from_secs(60)))?;
+    // Der Host fragt ggf. nach, ob er das neue Gerät zulässt (bis ~90 s).
+    s.set_read_timeout(Some(Duration::from_secs(110)))?;
     write_preamble(&mut s, Mode::Pair)?;
     let me = PeerInfo { public: store.keys()?.public, name: store.name().to_string() };
     let host = pair_initiator(&mut s, pin, &me)?;
@@ -74,8 +74,8 @@ pub fn connect(addr: SocketAddr, host_pub: &[u8; 32], keys: &Keys, hello: Client
         .map_err(|_| Error::Protocol("Der Host kennt dieses Gerät nicht oder hat es gesperrt. Neu koppeln?".into()))?;
     let (mut tx, mut rx) = split(s, &est)?;
     tx.send(&ClientMsg::Hello(hello))?;
-    // Der Host fragt ggf. nach, ob er die Verbindung zulässt (bis ~40 s).
-    rx.set_read_timeout(Some(Duration::from_secs(50)))?;
+    // Der Host fragt ggf. nach, ob er die Verbindung zulässt (bis ~90 s).
+    rx.set_read_timeout(Some(Duration::from_secs(110)))?;
     match rx.recv::<HostMsg>().map_err(|_| Error::Protocol("keine Antwort vom Host".into()))? {
         HostMsg::Welcome(w) => {
             rx.set_read_timeout(None)?;

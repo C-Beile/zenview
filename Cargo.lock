@@ -5721,6 +5721,7 @@ dependencies = [
  "blake2 0.10.6",
  "chacha20poly1305 0.10.1",
  "hex",
+ "log",
  "postcard",
  "rand 0.8.8",
  "reed-solomon-erasure",

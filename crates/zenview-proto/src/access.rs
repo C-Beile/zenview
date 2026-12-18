@@ -60,6 +60,7 @@ struct State {
     next_id: u64,
     session: Option<SessionState>,
     ui_seen: Option<Instant>,
+    events: std::collections::VecDeque<(u64, String)>,
 }
 
 pub struct AccessController {
@@ -148,17 +149,19 @@ pub struct Snapshot {
     pub invite: Option<InviteView>,
     pub pending: Vec<PendingView>,
     pub session: Option<SessionView>,
+    /// letzte Ereignisse (Unix-Zeit, Text), neueste zuletzt
+    pub events: Vec<(u64, String)>,
 }
 
 impl AccessController {
     pub fn new(store: Store, mode: ApprovalMode) -> Arc<AccessController> {
-        Self::with_timeout(store, mode, Duration::from_secs(40))
+        Self::with_timeout(store, mode, Duration::from_secs(90))
     }
 
     pub fn with_timeout(store: Store, mode: ApprovalMode, approval_timeout: Duration) -> Arc<AccessController> {
         Arc::new(AccessController {
             store: Mutex::new(store),
-            st: Mutex::new(State { invite: None, pending: vec![], next_id: 1, session: None, ui_seen: None }),
+            st: Mutex::new(State { invite: None, pending: vec![], next_id: 1, session: None, ui_seen: None, events: Default::default() }),
             cv: Condvar::new(),
             mode: Mutex::new(mode),
             approval_timeout,
@@ -249,30 +252,60 @@ impl AccessController {
 
     /// Nach richtiger PIN: Freigabe einholen und Gerät unter dem eingeladenen Freund registrieren.
     pub fn approve_pairing(&self, peer: &PeerInfo) -> bool {
+        self.approve_pairing_why(peer).is_ok()
+    }
+
+    /// Wie `approve_pairing`, nennt aber den Grund der Ablehnung (geht an den Client und ins Ereignisprotokoll).
+    pub fn approve_pairing_why(&self, peer: &PeerInfo) -> std::result::Result<(), String> {
+        let r = self.approve_inner(peer);
+        match &r {
+            Ok(()) => self.event(format!("Gerät „{}“ gekoppelt", peer.name)),
+            Err(why) => self.event(format!("Koppeln von „{}“ abgelehnt: {why}", peer.name)),
+        }
+        r
+    }
+
+    /// Ereignisprotokoll für die Oberfläche (letzte 8 Einträge).
+    pub fn event(&self, msg: String) {
+        log::info!("{msg}");
+        let mut st = self.st.lock().unwrap();
+        st.events.push_back((crate::store::now_unix(), msg));
+        while st.events.len() > 8 {
+            st.events.pop_front();
+        }
+    }
+
+    fn approve_inner(&self, peer: &PeerInfo) -> std::result::Result<(), String> {
         let friend = match self.st.lock().unwrap().invite.as_ref() {
             Some(i) => i.friend.clone(),
-            None => return false,
+            None => return Err("keine offene Einladung".into()),
         };
         if !valid_label(&peer.name) {
-            return false;
+            return Err("ungültiger Gerätename".into());
         }
         {
             // Grenzen erneut prüfen (zwischen Einladung und Koppeln kann sich etwas geändert haben).
             let store = self.store.lock().unwrap();
-            let Some(f) = store.friend(&friend) else { return false };
+            let Some(f) = store.friend(&friend) else { return Err("Freund existiert nicht mehr".into()) };
             let known = store.find_by_public(&peer.public).is_some();
-            if f.blocked || (!known && store.devices_of(&f.name).len() >= f.max_devices as usize) {
-                return false;
+            if f.blocked {
+                return Err("Freund ist gesperrt".into());
+            }
+            if !known && store.devices_of(&f.name).len() >= f.max_devices as usize {
+                return Err("Gerätelimit dieses Freundes erreicht".into());
             }
         }
         if *self.mode.lock().unwrap() == ApprovalMode::Ask && !self.wait_for_decision(PendingKind::Pair, &friend, &peer.name) {
-            return false;
+            return Err("am Host nicht zugelassen (keine Bestätigung innerhalb von 90 Sekunden oder abgelehnt)".into());
         }
-        let ok = self.store.lock().unwrap().add_device(&friend, &peer.name, &peer.public).is_ok();
-        if ok {
-            self.st.lock().unwrap().invite = None; // PIN ist verbraucht
+        let r = self.store.lock().unwrap().add_device(&friend, &peer.name, &peer.public);
+        match r {
+            Ok(()) => {
+                self.st.lock().unwrap().invite = None; // PIN ist verbraucht
+                Ok(())
+            }
+            Err(e) => Err(e.to_string()),
         }
-        ok
     }
 
     // ---- Sitzungen -------------------------------------------------------------------------
@@ -445,6 +478,7 @@ impl AccessController {
                 attempts_left: i.attempts_left,
             }),
             pending: st.pending.iter().filter(|p| p.decision.is_none()).map(|p| PendingView { id: p.id, kind: p.kind, friend: p.friend.clone(), device: p.device.clone(), age_s: p.created.elapsed().as_secs() }).collect(),
+            events: st.events.iter().cloned().collect(),
             session: st.session.as_ref().map(|s| SessionView { friend: s.friend.clone(), device: s.device.clone(), seconds: s.since.elapsed().as_secs() }),
         }
     }

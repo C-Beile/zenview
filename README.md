@@ -107,7 +107,7 @@ Konsolenvarianten (ohne Oberfläche): `zenview-host.exe --pair <Freund>`, `zenvi
 - Sitzung: Noise_IK_25519_ChaChaPoly_BLAKE2s mit gegenseitiger Schlüsselprüfung; unbekannte oder gesperrte Schlüssel werden abgelehnt.
 - Medien: ChaCha20-Poly1305 pro UDP-Paket, Schlüssel aus dem Handshake abgeleitet, Header authentifiziert.
 - Zugriff: Jedes Gerät ist genau einem Freund zugeordnet. Ein fremdes Gerät kommt nicht herein, auch nicht mit der PIN eines anderen.
-  Neue Geräte (und Verbindungen von Freunden mit „jedes Mal fragen“) müssen am Host bestätigt werden; ohne Antwort in 40 s gilt „abgelehnt“.
+  Neue Geräte (und Verbindungen von Freunden mit „jedes Mal fragen“) müssen am Host bestätigt werden; ohne Antwort in 90 s gilt „abgelehnt“.
 - Geräte-Bindung: Der private Schlüssel wird mit Windows-DPAPI verschlüsselt gespeichert. Kopiert jemand die Konfigurationsdatei auf einen
   anderen PC oder Benutzer, ist sie unbrauchbar. **Grenze:** Schadsoftware, die als dein Benutzer läuft, kann DPAPI ebenfalls nutzen.
 - Oberfläche: lauscht nur auf `127.0.0.1`, mit zufälligem Token, Prüfung des Host-Headers (DNS-Rebinding), ohne CORS.
