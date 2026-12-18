@@ -2,14 +2,16 @@
 
 use crate::decode::{self, Decoder};
 use crate::render::Renderer;
+use crate::state::{peak_level, Shared, Stats};
 use crate::UserEvent;
 use anyhow::Result;
 use zenview_proto::control::*;
-use zenview_proto::media::{MediaCrypto, KIND_HELLO, KIND_VIDEO};
+use zenview_proto::audio::{self, JitterBuffer, Packetizer};
+use zenview_proto::media::{MediaCrypto, KIND_AUDIO, KIND_HELLO, KIND_MIC, KIND_VIDEO};
 use zenview_proto::session::*;
 use zenview_proto::video::{Reassembler, FLAG_KEY};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use winit::event_loop::EventLoopProxy;
@@ -42,8 +44,8 @@ pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Ins
     }
 }
 
-pub fn ping_thread(tx: Arc<Mutex<SecureSender>>, start: Instant, stop: Arc<AtomicBool>) {
-    while !stop.load(Ordering::Relaxed) {
+pub fn ping_thread(tx: Arc<Mutex<SecureSender>>, start: Instant, shared: Arc<Shared>) {
+    while !shared.stopped() {
         let t = start.elapsed().as_micros() as u64;
         if tx.lock().unwrap().send(&ClientMsg::Ping(t)).is_err() {
             return;
@@ -58,7 +60,9 @@ pub struct VideoArgs {
     pub tx: Arc<Mutex<SecureSender>>,
     pub renderer: Arc<Mutex<Renderer>>,
     pub stream: (u32, u32),
-    pub stop: Arc<AtomicBool>,
+    pub shared: Arc<Shared>,
+    /// Puffer für den Ton des Hosts (nur wenn der Host Ton sendet und wir ihn abspielen).
+    pub jitter: Option<Arc<Mutex<JitterBuffer>>>,
     pub rtt_us: Arc<AtomicU64>,
     pub proxy: EventLoopProxy<UserEvent>,
     pub host_name: String,
@@ -88,6 +92,7 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
         std::net::UdpSocket::from(s)
     };
     sock.set_read_timeout(Some(Duration::from_millis(20)))?;
+    *a.shared.sock.lock().unwrap() = sock.try_clone().ok();
 
     let mut re = Reassembler::new();
     let mut buf = vec![0u8; 2048];
@@ -101,6 +106,7 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
     let mut win_t = Instant::now();
     let mut dropped = 0u32;
     let mut present_err: Option<String> = None;
+    let mut first_frame = false;
 
     let request_idr = |last: &mut Instant| {
         if last.elapsed() > Duration::from_millis(100) {
@@ -109,7 +115,7 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
         }
     };
 
-    while !a.stop.load(Ordering::Relaxed) {
+    while !a.shared.stopped() {
         // Hello: bis Video ankommt alle 250 ms, danach als Keepalive jede Sekunde.
         let every = if got_video { Duration::from_secs(1) } else { Duration::from_millis(250) };
         if last_hello.elapsed() >= every {
@@ -121,7 +127,20 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
         match sock.recv(&mut buf) {
             Ok(n) => {
                 let now = Instant::now();
-                let Ok((KIND_VIDEO, _seq, shard)) = a.crypto.open(&buf[..n]) else { continue };
+                let (kind, seq, shard) = match a.crypto.open(&buf[..n]) {
+                    Ok(x) => x,
+                    Err(_) => continue,
+                };
+                if kind == KIND_AUDIO {
+                    if let (Some(j), Some(samples)) = (&a.jitter, audio::bytes_to_samples(&shard)) {
+                        a.shared.out_level.store(peak_level(&samples), Ordering::Relaxed);
+                        j.lock().unwrap().push(seq.saturating_sub(audio::SEQ_BASE), &samples);
+                    }
+                    continue;
+                }
+                if kind != KIND_VIDEO {
+                    continue;
+                }
                 got_video = true;
                 let frame = match re.push(&shard, now) {
                     Ok(Some(f)) => f,
@@ -147,7 +166,14 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
                         if let Some(last) = list.last() {
                             let mut r = a.renderer.lock().unwrap();
                             match r.present(last) {
-                                Ok(()) => present_err = None,
+                                Ok(()) => {
+                                    present_err = None;
+                                    if !first_frame {
+                                        first_frame = true;
+                                        let _ = a.proxy.send_event(UserEvent::FirstFrame);
+                                    }
+                                    a.shared.mark_frame();
+                                }
                                 Err(e) => present_err = Some(format!("{e:#}")),
                             }
                         }
@@ -182,10 +208,10 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
             let n = frames.max(1) as f64;
             let rtt = a.rtt_us.load(Ordering::Relaxed) as f64 / 1000.0;
             let (h, c) = (host_us as f64 / n / 1000.0, client_us as f64 / n / 1000.0);
-            let title = format!(
-                "Zenview – {} · {:.0} fps · {:.1} Mbit/s · Host {:.1} ms · Netz ≈{:.1} ms · Client {:.1} ms · Σ ≈{:.1} ms · verloren {}  [Strg+Alt+M Maus fangen · +F Vollbild · +Q Trennen]",
-                a.host_name, frames as f64 / secs, bytes as f64 * 8.0 / secs / 1e6, h, rtt / 2.0, c, h + rtt / 2.0 + c, dropped
-            );
+            let fps = frames as f64 / secs;
+            let total = h + rtt / 2.0 + c;
+            *a.shared.stats.lock().unwrap() = Stats { fps: fps as f32, mbps: (bytes as f64 * 8.0 / secs / 1e6) as f32, host_ms: h as f32, net_ms: (rtt / 2.0) as f32, client_ms: c as f32, lost: dropped };
+            let title = format!("Zenview – {} · {:.0} fps · {:.0} ms", a.host_name, fps, total);
             let title = match &present_err {
                 Some(e) => format!("Zenview – ⚠ Anzeigefehler: {e}"),
                 None => title,
@@ -205,8 +231,14 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
 
 /// Bündelt Eingaben: aufeinanderfolgende Mausbewegungen werden zusammengefasst,
 /// damit der TCP-Kanal bei hoher Mausabtastrate nicht überläuft.
-pub fn input_thread(rx: std::sync::mpsc::Receiver<InputEvent>, tx: Arc<Mutex<SecureSender>>) {
-    let send = |ev: InputEvent| tx.lock().unwrap().send(&ClientMsg::Input(ev)).is_ok();
+pub fn input_thread(rx: std::sync::mpsc::Receiver<InputEvent>, tx: Arc<Mutex<SecureSender>>, shared: Arc<Shared>) {
+    // „Nur zuschauen“: alles außer dem Loslassen wird verworfen.
+    let send = |ev: InputEvent| {
+        if !shared.input_on.load(Ordering::Relaxed) && !matches!(ev, InputEvent::ReleaseAll) {
+            return true;
+        }
+        tx.lock().unwrap().send(&ClientMsg::Input(ev)).is_ok()
+    };
     let mut pending: Option<InputEvent> = None;
     loop {
         let ev = match pending.take() {
@@ -239,5 +271,49 @@ pub fn input_thread(rx: std::sync::mpsc::Receiver<InputEvent>, tx: Arc<Mutex<Sec
         if !send(cur) {
             return;
         }
+    }
+}
+
+/// Mikrofon: läuft nur, solange der Nutzer es eingeschaltet hat; beim Ausschalten wird das Gerät sofort freigegeben.
+pub fn mic_thread(shared: Arc<Shared>, crypto: MediaCrypto, device: String) {
+    let mut seq = audio::SEQ_BASE;
+    while !shared.stopped() {
+        if !shared.mic_on.load(Ordering::Relaxed) {
+            shared.mic_level.store(0, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
+        let Some(sock) = shared.sock.lock().unwrap().as_ref().and_then(|s| s.try_clone().ok()) else {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        shared.mic_error.lock().unwrap().clear();
+        let mut pk = Packetizer::default();
+        let res = zenview_audio::capture(false, &device, &|| shared.stopped() || !shared.mic_on.load(Ordering::Relaxed), &mut |samples| {
+            shared.mic_level.store(peak_level(samples), Ordering::Relaxed);
+            for p in pk.push(samples) {
+                seq += 1;
+                let _ = sock.send(&crypto.seal(KIND_MIC, seq, &p));
+            }
+        });
+        if let Err(e) = res {
+            log::warn!("Mikrofon: {e:#}");
+            *shared.mic_error.lock().unwrap() = "Kein Mikrofon gefunden".into();
+            shared.mic_on.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Wiedergabe des Host-Tons auf dem gewählten Ausgabegerät.
+pub fn audio_thread(shared: Arc<Shared>, jitter: Arc<Mutex<JitterBuffer>>, device: String) {
+    let vol = std::sync::atomic::AtomicU8::new(shared.effective_volume());
+    // Lautstärke/Stummschaltung laufend übernehmen: kleine Hilfsschleife im selben Thread nicht möglich,
+    // deshalb aktualisiert der Render-Callback sie aus dem geteilten Zustand.
+    let stop = || {
+        vol.store(shared.effective_volume(), Ordering::Relaxed);
+        shared.stopped()
+    };
+    if let Err(e) = zenview_audio::render(&device, false, &stop, &jitter, &vol) {
+        log::warn!("Ton-Wiedergabe: {e:#}");
     }
 }

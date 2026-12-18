@@ -24,7 +24,7 @@ jobs:
       - name: Windows-Unit-Tests (Host)
         run: cargo test -p zenview-host --lib
       - name: Windows-Tests Client (Anzeigewege auf D3D11)
-        run: cargo test -p zenview-client -- --nocapture
+        run: cargo test -p zenview-client -p zenview-audio -- --nocapture
       - name: Prüfung - keine Admin-Anforderung, keine Laufzeit-DLLs
         shell: pwsh
         run: |

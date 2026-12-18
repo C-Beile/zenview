@@ -5652,7 +5652,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-app"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5660,6 +5660,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows 0.61.3",
+ "zenview-audio",
  "zenview-client",
  "zenview-host",
  "zenview-link",
@@ -5668,8 +5669,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "zenview-audio"
+version = "0.1.9"
+dependencies = [
+ "anyhow",
+ "log",
+ "windows 0.61.3",
+ "zenview-proto",
+]
+
+[[package]]
 name = "zenview-client"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5680,12 +5691,13 @@ dependencies = [
  "socket2",
  "windows 0.61.3",
  "winit",
+ "zenview-audio",
  "zenview-proto",
 ]
 
 [[package]]
 name = "zenview-host"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5695,12 +5707,13 @@ dependencies = [
  "socket2",
  "vigem-client",
  "windows 0.61.3",
+ "zenview-audio",
  "zenview-proto",
 ]
 
 [[package]]
 name = "zenview-link"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "bytes",
  "hex",
@@ -5715,7 +5728,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-proto"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "base64 0.23.1",
  "blake2 0.10.6",
@@ -5735,7 +5748,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-ui"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "hex",
  "igd-next",

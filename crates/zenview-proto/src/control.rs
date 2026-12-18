@@ -11,6 +11,8 @@ pub struct ClientHello {
     pub bitrate_kbps: u32,
     /// 0 = native Auflösung, sonst gewünschte Höhe (der Host skaliert, nie hochskalieren).
     pub target_height: u32,
+    /// Gewünschte Zusatzfunktionen (`audio::FEATURE_*`): dieses Fenster soll Ton empfangen / Mikrofon senden.
+    pub features: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -36,6 +38,10 @@ pub struct Welcome {
     pub host_name: String,
     pub monitors: Vec<MonitorInfo>,
     pub stream: StreamInfo,
+    /// Was der Host für dieses Fenster tatsächlich tut (`audio::FEATURE_*`): Ton wird gesendet / Mikrofon wird angenommen.
+    pub features: u32,
+    /// Falls der Host eine gewünschte Funktion nicht anbietet: kurzer Grund für die Anzeige (leer = alles gut).
+    pub note: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

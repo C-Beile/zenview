@@ -52,6 +52,8 @@ fn pair_connect_and_udp_through_link() {
                                 host_name: "H".into(),
                                 monitors: vec![MonitorInfo { index: 0, name: "m".into(), width: 1280, height: 720, refresh_hz: 60 }],
                                 stream: StreamInfo { monitor: 0, width: 1280, height: 720, fps: 60, bitrate_kbps: 1000 },
+                                features: 0,
+                            note: String::new(),
                             }));
                             std::thread::sleep(Duration::from_secs(3));
                             drop(adm);
@@ -89,7 +91,7 @@ fn pair_connect_and_udp_through_link() {
     // Sitzung + UDP-Datagramme
     let peer = cstore.peers()[0].clone();
     let sa = clientnet::resolve(peer.addr.as_deref().unwrap()).unwrap();
-    let conn = clientnet::connect(sa, &cstore.peer_key(&peer).unwrap(), &cstore.keys().unwrap(), ClientHello { name: "x".into(), monitor: 0, max_fps: 60, bitrate_kbps: 1000, target_height: 0 }).expect("Sitzung über Zenview-Netz");
+    let conn = clientnet::connect(sa, &cstore.peer_key(&peer).unwrap(), &cstore.keys().unwrap(), ClientHello { name: "x".into(), monitor: 0, max_fps: 60, bitrate_kbps: 1000, target_height: 0, features: 0 }).expect("Sitzung über Zenview-Netz");
     assert_eq!(conn.welcome.stream.width, 1280);
 
     let u = UdpSocket::bind("127.0.0.1:0").unwrap();

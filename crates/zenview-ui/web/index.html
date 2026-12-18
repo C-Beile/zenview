@@ -5,111 +5,124 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zenview</title>
 <style>
-:root{--bg:#151232;--bg2:#1b1740;--panel:#231e4f;--panel2:#2c2762;--ink:#0a0818;--txt:#f4f1ff;--mute:#a9a3d6;
-  --violet:#8b5cf6;--pink:#ff5fa2;--mint:#2de2b0;--yellow:#ffd23f;--blue:#4cc9f0;--orange:#ff9e4a;
-  --acc:var(--mint);--ok:#43e08a;--warn:#ffd23f;--bad:#ff5a74;--r:18px;--sh:0 5px 0 var(--ink)}
+:root{--bg:#12122a;--bg2:#181838;--panel:#1d1d44;--panel2:#26265a;--line:rgba(255,255,255,.08);--txt:#f4f2ff;--mute:#9fa0cf;
+  --violet:#8f6bff;--pink:#ff6fb1;--mint:#34e3b5;--yellow:#ffd24a;--blue:#52c7f5;--orange:#ff9f55;
+  --ok:#47e38c;--warn:#ffd24a;--bad:#ff5d78;--r:18px;--sh:0 10px 30px rgba(5,5,25,.35)}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;color:var(--txt);font:14.5px/1.45 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
-body{background:radial-gradient(circle at 12% -10%,#3a2a8a 0,transparent 45%),radial-gradient(circle at 100% 110%,#6b1f5f 0,transparent 40%),var(--bg);background-attachment:fixed}
+body{background:radial-gradient(circle at 10% -10%,#35288a 0,transparent 42%),radial-gradient(circle at 105% 110%,#4b1f6b 0,transparent 38%),var(--bg);background-attachment:fixed}
 button,input,select{font:inherit;color:inherit}
 .app{display:flex;min-height:100%}
-aside{width:212px;flex:none;background:linear-gradient(180deg,#1a1640,#120f2c);border-right:3px solid var(--ink);padding:18px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:23px;letter-spacing:.3px;margin:2px 6px 18px}
-.logo svg{width:40px;height:40px;filter:drop-shadow(0 3px 0 var(--ink))}
+aside{width:204px;flex:none;background:rgba(14,14,38,.72);backdrop-filter:blur(10px);border-right:1px solid var(--line);padding:18px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;letter-spacing:.2px;margin:2px 8px 20px}
+.logo svg{width:38px;height:38px;filter:drop-shadow(0 6px 10px rgba(80,60,200,.45))}
 .logo b{background:linear-gradient(90deg,var(--mint),var(--blue));-webkit-background-clip:text;background-clip:text;color:transparent}
-nav{display:flex;flex-direction:column;gap:8px}
-nav button{display:flex;align-items:center;gap:10px;background:transparent;border:3px solid transparent;padding:10px 12px;border-radius:14px;color:var(--mute);cursor:pointer;font-weight:700;text-align:left;font-size:15px;transition:.12s}
-nav button .ic{font-size:19px;width:24px;text-align:center}
-nav button:hover{background:var(--panel);color:var(--txt);transform:translateX(2px)}
-nav button.on{background:var(--violet);color:#fff;border-color:var(--ink);box-shadow:var(--sh)}
-#hdrstate{margin-top:auto;font-size:12.5px;color:var(--mute);background:var(--panel);border:2px solid var(--ink);border-radius:12px;padding:8px 10px}
-.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mute);margin-right:7px;vertical-align:middle;border:2px solid var(--ink)}
-.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+nav{display:flex;flex-direction:column;gap:4px}
+nav button{display:flex;align-items:center;gap:11px;background:transparent;border:0;padding:10px 12px;border-radius:12px;color:var(--mute);cursor:pointer;font-weight:600;text-align:left;font-size:15px;transition:background .15s,color .15s,transform .15s}
+nav button .ic{font-size:18px;width:24px;text-align:center}
+nav button:hover{background:rgba(255,255,255,.06);color:var(--txt);transform:translateX(2px)}
+nav button.on{background:linear-gradient(135deg,var(--violet),#6d5bf0);color:#fff;box-shadow:0 6px 18px rgba(110,80,240,.4)}
+#hdrstate{margin-top:auto;font-size:12.5px;color:var(--mute);background:rgba(255,255,255,.05);border-radius:12px;padding:8px 10px}
+#hdrstate:empty{display:none}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:7px;vertical-align:middle}
+.dot.on{background:var(--ok);box-shadow:0 0 0 0 rgba(71,227,140,.6);animation:ring 2s infinite}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+@keyframes ring{70%{box-shadow:0 0 0 7px rgba(71,227,140,0)}100%{box-shadow:0 0 0 0 rgba(71,227,140,0)}}
 .content{flex:1;min-width:0}
-main{max-width:1000px;margin:0 auto;padding:22px 26px 60px}
-section{display:none}section.on{display:block;animation:pop .18s ease-out}
-@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.card{background:var(--panel);border:3px solid var(--ink);border-radius:var(--r);padding:16px 20px;margin-bottom:20px;box-shadow:var(--sh)}
-.card.hl{background:linear-gradient(135deg,#3b2f86,#5a2b7d)}
-.card h2{margin:0 0 4px;font-size:18px;font-weight:900;letter-spacing:.2px}
-.card h3{margin:16px 0 8px;font-size:12px;color:var(--yellow);font-weight:800;text-transform:uppercase;letter-spacing:1px}
+main{max-width:980px;margin:0 auto;padding:24px 28px 60px}
+section{display:none}section.on{display:block;animation:pop .22s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.02));border:1px solid var(--line);border-radius:var(--r);padding:18px 22px;margin-bottom:18px;box-shadow:var(--sh)}
+.card.hl{background:linear-gradient(135deg,rgba(143,107,255,.35),rgba(255,111,177,.22))}
+.card h2{margin:0 0 4px;font-size:17px;font-weight:750;letter-spacing:.1px}
+.card h3{margin:16px 0 8px;font-size:11.5px;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:1.2px}
 .sub{color:var(--mute);margin:0 0 12px}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row.sp{justify-content:space-between}
 .grow{flex:1}
-.btn{background:var(--mint);color:#06281f;border:3px solid var(--ink);border-radius:13px;padding:7px 16px;font-weight:800;cursor:pointer;box-shadow:0 4px 0 var(--ink);transition:transform .07s,box-shadow .07s,filter .1s}
-.btn:hover{filter:brightness(1.1)}.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
-.btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:0 4px 0 var(--ink)}
-.btn.sec{background:var(--panel2);color:var(--txt)}.btn.sec:hover{background:#3a3480}
-.btn.bad{background:var(--bad);color:#fff}.btn.pink{background:var(--pink);color:#2a0618}.btn.yellow{background:var(--yellow);color:#2a2000}
-.btn.small{padding:3px 11px;font-size:12.5px;border-width:2px;box-shadow:0 3px 0 var(--ink)}
-input[type=text],input[type=number],select{background:#14102f;border:3px solid var(--ink);border-radius:12px;padding:8px 11px;min-width:0;color:var(--txt)}
-input:focus,select:focus{outline:3px solid var(--violet);outline-offset:1px}
-.pin{font:900 40px/1 ui-monospace,Consolas,monospace;letter-spacing:9px;color:var(--yellow);background:#14102f;border:3px dashed var(--yellow);border-radius:16px;padding:12px 20px;display:inline-block}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:linear-gradient(135deg,var(--mint),#25c9a6);color:#04241c;border:0;border-radius:12px;padding:8px 18px;font-weight:700;cursor:pointer;box-shadow:0 6px 16px rgba(37,201,166,.28);transition:transform .12s,box-shadow .12s,filter .12s}
+.btn:hover{filter:brightness(1.08);transform:translateY(-1px);box-shadow:0 9px 20px rgba(37,201,166,.34)}.btn:active{transform:translateY(1px) scale(.98);box-shadow:0 2px 6px rgba(37,201,166,.3)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.btn.sec{background:rgba(255,255,255,.08);color:var(--txt);box-shadow:none}.btn.sec:hover{background:rgba(255,255,255,.14);box-shadow:none}
+.btn.bad{background:linear-gradient(135deg,#ff6b86,#e5405f);color:#fff;box-shadow:0 6px 16px rgba(229,64,95,.3)}.btn.pink{background:linear-gradient(135deg,var(--pink),#e5559a);color:#2a0618;box-shadow:0 6px 16px rgba(229,85,154,.3)}.btn.yellow{background:linear-gradient(135deg,var(--yellow),#f5b82e);color:#2a2000;box-shadow:0 6px 16px rgba(245,184,46,.28)}
+.btn.small{padding:4px 12px;font-size:12.5px;border-radius:10px}
+.btn.big{padding:12px 28px;font-size:16px;border-radius:14px}
+.btn.icon{padding:6px 10px;border-radius:10px}
+input[type=text],input[type=number],select{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:11px;padding:8px 11px;min-width:0;color:var(--txt)}
+input:focus,select:focus{outline:2px solid var(--violet);outline-offset:1px}
+.pin{font:800 38px/1 ui-monospace,Consolas,monospace;letter-spacing:9px;color:var(--yellow);background:rgba(0,0,0,.3);border:1px dashed rgba(255,210,74,.6);border-radius:16px;padding:12px 20px;display:inline-block}
 .host{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.hostcard{background:var(--panel2);border:3px solid var(--ink);border-radius:16px;padding:14px 16px;margin-top:14px;box-shadow:0 4px 0 var(--ink)}
-.ava{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-weight:900;font-size:19px;color:#fff;border:3px solid var(--ink);box-shadow:0 3px 0 var(--ink);flex:none;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.hostcard{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-top:12px;transition:transform .15s,background .15s}
+.hostcard:hover{background:rgba(255,255,255,.065)}
+.ava{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-weight:800;font-size:19px;color:#fff;flex:none;box-shadow:0 6px 14px rgba(0,0,0,.3)}
 .muted{color:var(--mute)}.small{font-size:12.5px}
 .tog{display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none;font-weight:600}
-.tog input{appearance:none;width:44px;height:26px;border-radius:26px;background:#14102f;border:3px solid var(--ink);position:relative;cursor:pointer;transition:.15s;flex:none}
-.tog input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--mute);transition:.15s}
-.tog input:checked{background:var(--mint)}.tog input:checked::after{left:20px;background:#fff;box-shadow:0 0 0 2px var(--ink)}
+.tog input{appearance:none;width:42px;height:24px;border-radius:24px;background:rgba(255,255,255,.14);border:0;position:relative;cursor:pointer;transition:background .2s;flex:none}
+.tog input::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s cubic-bezier(.3,1.5,.5,1);box-shadow:0 2px 4px rgba(0,0,0,.35)}
+.tog input:checked{background:var(--mint)}.tog input:checked::after{left:21px}
 .tog input:disabled{opacity:.45;cursor:not-allowed}
-.friend{border:3px solid var(--ink);border-radius:16px;padding:12px 16px;margin-top:14px;background:var(--panel2);box-shadow:0 4px 0 var(--ink)}
+.friend{border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin-top:12px;background:rgba(255,255,255,.04)}
 .friend.blocked{opacity:.75;border-color:var(--bad)}
-.dev{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:2px dashed #3d3780}
-.tag{font-size:11.5px;font-weight:800;padding:1px 9px;border-radius:20px;background:#14102f;border:2px solid var(--ink);color:var(--mute)}.tag.bad{background:var(--bad);color:#fff}.tag.ok{background:var(--ok);color:#052a14}.tag.soon{background:var(--yellow);color:#2a2000}
-.banner{position:sticky;top:0;z-index:4;background:#4a3a0e;border-bottom:3px solid var(--ink);padding:12px 26px}
-.banner .in{max-width:1000px;margin:0 auto}
+.dev{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.tag{font-size:11.5px;font-weight:700;padding:1px 9px;border-radius:20px;background:rgba(255,255,255,.08);color:var(--mute)}.tag.bad{background:var(--bad);color:#fff}.tag.ok{background:var(--ok);color:#052a14}.tag.soon{background:rgba(255,210,74,.2);color:var(--yellow)}
+.banner{position:sticky;top:0;z-index:4;background:#4a3a0e;border-bottom:1px solid var(--line);padding:12px 28px;animation:slide .25s ease-out}
+@keyframes slide{from{transform:translateY(-100%);opacity:0}to{transform:none;opacity:1}}
+.banner .in{max-width:980px;margin:0 auto}
 .banner.sess{background:linear-gradient(90deg,#0f5a45,#1c4f7a)}
-.live{display:inline-block;background:var(--bad);color:#fff;font-weight:900;font-size:11px;padding:1px 8px;border-radius:20px;border:2px solid var(--ink);margin-right:8px;animation:pulse 1.2s infinite}
-@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(255,90,116,.35)}}
-#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--panel2);border:3px solid var(--ink);box-shadow:var(--sh);padding:10px 18px;border-radius:14px;opacity:0;pointer-events:none;transition:.2s;max-width:80%;z-index:10;font-weight:700}
-#toast.show{opacity:1}#toast.err{background:var(--bad);color:#fff}
-.set{display:grid;grid-template-columns:230px 1fr;gap:4px 16px;align-items:center;padding:9px 0;border-top:2px dashed #3d3780}
+.live{display:inline-block;background:var(--bad);color:#fff;font-weight:800;font-size:11px;padding:1px 8px;border-radius:20px;margin-right:8px;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(255,93,120,.3)}}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--panel2);border:1px solid var(--line);box-shadow:var(--sh);padding:10px 18px;border-radius:14px;opacity:0;pointer-events:none;transition:.25s;max-width:80%;z-index:10;font-weight:600}
+#toast.show{opacity:1;transform:translateX(-50%)}#toast.err{background:var(--bad);color:#fff}
+.set{display:grid;grid-template-columns:230px 1fr;gap:4px 16px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .set:first-of-type{border-top:0}.set code{color:var(--mint);font-size:12px}
 .set .h{grid-column:2;color:var(--mute);font-size:12.5px;margin-top:-2px}
 .empty{color:var(--mute);padding:16px 0;text-align:center}
 ul.plain{margin:6px 0;padding-left:20px}ul.plain li{margin:4px 0}
-kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;border-radius:8px;padding:1px 8px;font:800 12.5px ui-monospace,Consolas,monospace;color:var(--yellow)}
+kbd{background:rgba(255,255,255,.1);border-bottom:2px solid rgba(255,255,255,.2);border-radius:7px;padding:1px 8px;font:700 12.5px ui-monospace,Consolas,monospace;color:var(--yellow)}
+/* Schnellstart */
+.quick{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.quick .ava{width:58px;height:58px;font-size:25px;border-radius:18px}
+.quick h2{font-size:20px;margin:0}
 /* Monitor-Karten */
 .mons{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0 4px}
-.mon{width:178px;text-align:center;position:relative;cursor:default}
-.mon .scr{aspect-ratio:16/9;border:4px solid var(--ink);border-radius:12px;display:grid;place-items:center;font-weight:900;font-size:34px;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.35);box-shadow:0 5px 0 var(--ink);position:relative;transition:.12s}
-.mon::after{content:"";display:block;width:34px;height:12px;margin:5px auto 0;background:var(--ink);clip-path:polygon(18% 0,82% 0,100% 100%,0 100%);border-radius:2px}
-.mon.pick{cursor:pointer}.mon.pick:hover .scr{transform:translateY(-3px) rotate(-1deg);filter:brightness(1.12)}
-.mon.sel .scr{outline:4px solid var(--yellow);outline-offset:3px}
-.mon .lbl{margin-top:8px;font-weight:800}.mon .sub2{font-size:12px;color:var(--mute)}
-.mon .star{position:absolute;top:-10px;right:-8px;font-size:20px;filter:drop-shadow(0 2px 0 var(--ink))}
+.mon{width:170px;text-align:center;position:relative;cursor:default}
+.mon .scr{aspect-ratio:16/9;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:32px;color:#fff;box-shadow:0 10px 22px rgba(0,0,0,.35);position:relative;transition:transform .18s cubic-bezier(.3,1.4,.5,1),filter .15s}
+.mon::after{content:"";display:block;width:34px;height:10px;margin:6px auto 0;background:rgba(255,255,255,.16);clip-path:polygon(18% 0,82% 0,100% 100%,0 100%);border-radius:2px}
+.mon.pick{cursor:pointer}.mon.pick:hover .scr{transform:translateY(-4px) scale(1.04);filter:brightness(1.12)}.mon.pick:active .scr{transform:scale(.97)}
+.mon.sel .scr{outline:3px solid var(--yellow);outline-offset:3px}
+.mon .lbl{margin-top:8px;font-weight:700}.mon .sub2{font-size:12px;color:var(--mute)}
+.mon .star{position:absolute;top:-10px;right:-6px;font-size:19px}
 .mon.c0 .scr{background:linear-gradient(135deg,var(--violet),#5b3fd1)}
 .mon.c1 .scr{background:linear-gradient(135deg,var(--pink),#d2336f)}
-.mon.c2 .scr{background:linear-gradient(135deg,var(--mint),#10a080);color:#06281f;text-shadow:none}
+.mon.c2 .scr{background:linear-gradient(135deg,var(--mint),#10a080);color:#06281f}
 .mon.c3 .scr{background:linear-gradient(135deg,var(--blue),#2a84c9)}
-.mon.virt .scr{background:repeating-linear-gradient(45deg,#1b1740,#1b1740 10px,#221d52 10px,#221d52 20px);border-style:dashed;border-color:#6c63c4;box-shadow:none;color:#8f87d8;font-size:30px}
-.mon.virt::after{background:#3d3780}
-.mon .live{position:absolute;top:8px;left:8px;margin:0;font-size:10px}
+.mon.virt .scr{background:repeating-linear-gradient(45deg,rgba(255,255,255,.03),rgba(255,255,255,.03) 10px,rgba(255,255,255,.07) 10px,rgba(255,255,255,.07) 20px);border:1.5px dashed rgba(255,255,255,.28);box-shadow:none;color:var(--mute);font-size:28px}
+.mon.virt::after{background:rgba(255,255,255,.08)}
+.mon .live{position:absolute;top:8px;left:8px;margin:0;font-size:10px;z-index:1}
 /* Startklar-Check */
-.bar{height:16px;background:#14102f;border:3px solid var(--ink);border-radius:20px;overflow:hidden}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--mint),var(--blue),var(--violet));transition:width .4s}
+.bar{height:12px;background:rgba(0,0,0,.3);border-radius:20px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,var(--mint),var(--blue),var(--violet));transition:width .6s cubic-bezier(.3,1.2,.5,1)}
 .checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:12px}
-.chk{background:#14102f;border:3px solid var(--ink);border-radius:14px;padding:8px 12px;font-weight:700;display:flex;gap:9px;align-items:center}
-.chk.ok{background:#0e4d38}.chk .e{font-size:18px}
-.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
-.key{background:#14102f;border:3px solid var(--ink);border-radius:14px;padding:9px 12px;display:flex;gap:10px;align-items:center}
+.chk{background:rgba(0,0,0,.22);border-radius:14px;padding:8px 12px;font-weight:600;display:flex;gap:9px;align-items:center;transition:background .3s}
+.chk.ok{background:rgba(52,227,181,.18)}.chk .e{font-size:18px}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px}
+.key{background:rgba(0,0,0,.22);border-radius:14px;padding:9px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 .key kbd{white-space:nowrap}
 .soon-row{display:flex;gap:12px;flex-wrap:wrap}
-.soon-item{background:#14102f;border:3px dashed #6c63c4;border-radius:14px;padding:10px 14px;display:flex;gap:10px;align-items:center;opacity:.9}
+.soon-item{background:rgba(0,0,0,.2);border:1px dashed rgba(255,255,255,.22);border-radius:14px;padding:10px 14px;display:flex;gap:10px;align-items:center}
 .soon-item .e{font-size:22px}
+.note{border-radius:14px;padding:10px 14px;background:rgba(0,0,0,.22);margin-top:10px}
+.note.ok{background:rgba(52,227,181,.14)}.note.warn{background:rgba(255,210,74,.12)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:760px){.app{flex-direction:column}aside{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;flex-wrap:wrap}.logo{margin:0 10px 0 0}#hdrstate{margin:0}.set{grid-template-columns:1fr}.set .h{grid-column:1}}
 </style>
 </head>
 <body>
 <div class="app">
 <aside>
-  <div class="logo"><svg viewBox="0 0 48 48"><rect x="4" y="5" width="40" height="29" rx="8" fill="#8b5cf6" stroke="#0a0818" stroke-width="3"/><circle cx="17" cy="18" r="3.2" fill="#fff"/><circle cx="31" cy="18" r="3.2" fill="#fff"/><path d="M17 25q7 6 14 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M15 42h18M24 34v8" stroke="#0a0818" stroke-width="3.5" stroke-linecap="round"/></svg><span>Zen<b>view</b></span></div>
+  <div class="logo"><svg viewBox="0 0 48 48"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8f6bff"/><stop offset="1" stop-color="#34e3b5"/></linearGradient></defs><rect x="3" y="5" width="42" height="30" rx="9" fill="url(#lg)"/><path d="M20 14.5v11a1.3 1.3 0 0 0 2 1.1l9-5.5a1.3 1.3 0 0 0 0-2.2l-9-5.5a1.3 1.3 0 0 0-2 1.1z" fill="#fff"/><path d="M16 42h16M24 35v7" stroke="#8f6bff" stroke-width="3.2" stroke-linecap="round"/></svg><span>Zen<b>view</b></span></div>
   <nav id="nav">
-    <button data-t="connect" class="on"><span class="ic">🎮</span>Verbinden</button>
+    <button data-t="connect" class="on"><span class="ic">▶️</span>Verbinden</button>
     <button data-t="host"><span class="ic">🏠</span>Hosten</button>
-    <button data-t="settings"><span class="ic">⚙️</span>Einstellungen</button>
+    <button data-t="settings"><span class="ic">⚙️</span>Optionen</button>
     <button data-t="info"><span class="ic">💡</span>Info</button>
   </nav>
   <span id="hdrstate"></span>
@@ -118,14 +131,15 @@ kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;borde
 <div id="banners"></div>
 <main>
 <section id="t-connect" class="on">
+  <div class="card hl" id="quick-card" style="display:none"></div>
   <div class="card">
     <h2>🖥️ Meine Hosts</h2>
-    <p class="sub">PCs, mit denen dieses Gerät gekoppelt ist. Klick auf einen Bildschirm startet genau diesen; „Verbinden“ nimmt deine Standardwahl.</p>
+    <p class="sub">Gekoppelte PCs. Ein Klick auf einen Bildschirm öffnet genau diesen.</p>
     <div id="hosts"></div>
   </div>
   <div class="card">
     <h2>🔗 Neuen Host koppeln</h2>
-    <p class="sub">Der Besitzer des Hosts erstellt unter „Hosten“ eine persönliche Einladung für dich und nennt dir Adresse und PIN.</p>
+    <p class="sub">Adresse und PIN bekommst du vom Besitzer des Host-PCs (Hosten → Einladung).</p>
     <div class="row">
       <input type="text" id="pair-addr" placeholder="Adresse: zv:… (Zenview-Netz) oder IP:Port" style="flex:2;min-width:220px">
       <input type="text" id="pair-pin" placeholder="PIN (6 Ziffern)" maxlength="6" inputmode="numeric" style="width:150px">
@@ -135,7 +149,7 @@ kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;borde
   </div>
   <div class="card">
     <h2>🧑‍💻 Dieses Gerät</h2>
-    <div class="row"><span class="muted">Gerätename (wird beim Koppeln an Hosts gesendet):</span>
+    <div class="row"><span class="muted">Gerätename:</span>
       <input type="text" id="dev-name" maxlength="32" style="width:220px"><button class="btn sec small" id="dev-rename">Speichern</button></div>
     <div class="small muted" style="margin-top:8px">Der geheime Schlüssel dieses Geräts ist an dein Windows-Benutzerkonto gebunden und kann nicht auf ein anderes Gerät kopiert werden.</div>
   </div>
@@ -163,6 +177,11 @@ kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;borde
       <div class="row"><button class="btn sec small" id="reach-retry">Erneut versuchen</button><button class="btn sec small" id="reach-lookup" title="Fragt api.ipify.org nach deiner öffentlichen IP – verrät sie diesem Dienst">Öffentliche IP ermitteln</button></div></div>
     <div id="reach-status"></div>
     <div id="reach-addrs" style="margin-top:10px"></div>
+  </div>
+  <div class="card" id="audio-card">
+    <h2>🔊 Ton &amp; Mikrofon</h2>
+    <p class="sub">Der Ton dieses PCs geht zum Gast. Das Mikrofon des Gastes spielt Zenview in ein virtuelles Audiokabel – das wählst du in Discord/Teams als Mikrofon.</p>
+    <div id="audio-box"></div>
   </div>
   <div class="card">
     <h2>💌 Freund einladen</h2>
@@ -195,12 +214,15 @@ kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;borde
 <section id="t-settings">
   <div class="card">
     <h2>⌨️ Tastenkombinationen im Stream-Fenster</h2>
-    <p class="sub">Funktionieren, während das Stream-Fenster im Vordergrund ist. Sie werden nicht an den Host weitergegeben.</p>
+    <p class="sub">Gelten im Stream-Fenster und werden nicht an den Host weitergegeben. Tipp: Maus an den oberen Fensterrand = Dashboard.</p>
     <div class="keys">
-      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd></span><span>Maus fangen / lösen (Spielmodus)</span></div>
-      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd></span><span>Vollbild an / aus</span></div>
-      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></span><span>Anderen Host-Monitor zeigen</span></div>
-      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span><span>Verbindung trennen</span></div>
+      <div class="key"><span>Dashboard auf-/zuklappen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd></span></div>
+      <div class="key"><span>Maus fangen / lösen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd></span></div>
+      <div class="key"><span>Vollbild</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd></span></div>
+      <div class="key"><span>Ton stumm / laut</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></span></div>
+      <div class="key"><span>Mein Mikrofon an / aus</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd></span></div>
+      <div class="key"><span>Weiteren Bildschirm öffnen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></span></div>
+      <div class="key"><span>Dieses Fenster trennen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span></div>
     </div>
     <div class="small muted" style="margin-top:10px">Die Tastenkombinationen sind fest eingebaut, ändern kann man sie noch nicht.</div>
   </div>
@@ -215,13 +237,11 @@ kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;borde
     <div id="hs"></div>
   </div>
   <div class="card">
-    <h2>🚧 Kommt als Nächstes</h2>
-    <p class="sub">Diese Schalter sind noch <b>nicht eingebaut</b> – sie erscheinen hier, sobald die jeweilige Etappe fertig und getestet ist.</p>
+    <h2>🚧 Noch nicht eingebaut</h2>
+    <p class="sub">Ehrlich: Diese zwei Funktionen gibt es noch nicht. Sie erscheinen hier, sobald sie fertig und getestet sind.</p>
     <div class="soon-row">
-      <div class="soon-item"><span class="e">🔊</span><div><b>Ton vom Host</b><div class="small muted">Etappe 2</div></div><span class="tag soon">bald</span></div>
-      <div class="soon-item"><span class="e">➕</span><div><b>Virtuelle Monitore</b><div class="small muted">Etappe 3 · braucht einmalig einen Treiber</div></div><span class="tag soon">bald</span></div>
-      <div class="soon-item"><span class="e">🎤</span><div><b>Mikrofon zum Host</b><div class="small muted">Etappe 4 · braucht einmalig einen Treiber</div></div><span class="tag soon">bald</span></div>
-      <div class="soon-item"><span class="e">📷</span><div><b>Webcam zum Host</b><div class="small muted">Etappe 5</div></div><span class="tag soon">bald</span></div>
+      <div class="soon-item"><span class="e">➕</span><div><b>Virtuelle Monitore</b><div class="small muted">braucht einmalig einen Treiber (optional)</div></div><span class="tag soon">bald</span></div>
+      <div class="soon-item"><span class="e">📷</span><div><b>Webcam zum Host</b><div class="small muted">braucht Windows 11 + Treiber-frei per Kamera-Dienst</div></div><span class="tag soon">bald</span></div>
     </div>
   </div>
 </section>
@@ -231,17 +251,17 @@ kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;borde
     <h2>Zenview <span class="muted small" id="ver"></span></h2>
     <p class="sub">Eigener Remote-Desktop mit Ende-zu-Ende-Verschlüsselung. Läuft portabel, ohne Admin-Rechte.</p>
     <h3>Leiste am Host</h3>
-    <ul class="plain"><li>Solange jemand verbunden ist, zeigt der Host oben eine Leiste. Du kannst sie verschieben und an den Rändern größer oder kleiner ziehen.</li><li><b>Eingaben sperren</b>: der Gast sieht weiter zu, kann aber nichts mehr bedienen. <b>Trennen</b>: beendet die Sitzung sofort.</li></ul>
+    <ul class="plain"><li>Solange jemand verbunden ist, zeigt der Host oben eine Leiste (verschiebbar, in der Größe änderbar). <b>Eingaben sperren</b>: der Gast sieht weiter zu, kann aber nichts bedienen. <b>Trennen</b>: beendet sofort.</li></ul>
     <h3>Sicherheit</h3>
     <ul class="plain">
       <li>Jede Sitzung ist Ende-zu-Ende verschlüsselt (Noise IK, ChaCha20-Poly1305). Im Zenview-Netz können Relay-Server nur verschlüsselte Pakete sehen (sie erfahren IP-Adressen und die Zenview-Netz-Adresse).</li>
       <li>Nur gekoppelte Geräte kommen herein; jedes Gerät gehört genau einem Freund.</li>
       <li>Der Schlüssel eines Geräts ist per Windows-DPAPI an Gerät und Benutzerkonto gebunden.</li>
       <li>Während einer Verbindung zeigt der Host eine sichtbare Leiste mit „Trennen“.</li>
-      <li>Es ist immer nur eine Sitzung gleichzeitig aktiv (dasselbe Gerät kann seine Sitzung ersetzen, z. B. beim Monitorwechsel).</li>
+      <li>Es ist immer nur ein Gerät gleichzeitig verbunden – dieses Gerät darf aber mehrere Fenster (je ein Bildschirm) öffnen.</li><li>Das Mikrofon des Gastes ist standardmäßig <b>aus</b> und lässt sich im Stream jederzeit ausschalten.</li>
     </ul>
     <h3>Noch nicht enthalten</h3>
-    <ul class="plain"><li>Audio, Mikrofon, Webcam, virtuelle Monitore und mehrere Fenster gleichzeitig – kommen in späteren Etappen.</li><li>Das Bild wurde erst auf wenigen Rechnern getestet. Wenn du Fehler siehst: <code>zenview-data\zenview.log</code> enthält die Details.</li><li>Automatische Suche im LAN: Adresse bitte manuell eingeben.</li></ul>
+    <ul class="plain"><li>Webcam und virtuelle Monitore – kommen später (brauchen Treiber bzw. Windows-11-Funktionen, das wird erst eingebaut, wenn es sicher getestet ist).</li><li>Ton, Mikrofon und mehrere Fenster sind neu und noch wenig auf echten Rechnern getestet.</li><li>Das Bild wurde erst auf wenigen Rechnern getestet. Wenn du Fehler siehst: <code>zenview-data\zenview.log</code> enthält die Details.</li><li>Automatische Suche im LAN: Adresse bitte manuell eingeben.</li></ul>
     <h3>Daten</h3><div class="small muted" id="cfgdir"></div>
   </div>
   <div class="card"><div class="row sp"><div><h2>Zenview beenden</h2><p class="sub" style="margin:0">Beendet auch das Hosten.</p></div><button class="btn bad" id="quit">Beenden</button></div></div>
@@ -282,7 +302,7 @@ function monCards(list,opts){
     return `<div class="mon c${i%4} ${opts.pick?"pick":""} ${opts.sel===i?"sel":""}" ${opts.pick?`data-mon="${i}" title="Diesen Bildschirm streamen"`:""}>
       ${m.primary?'<span class="star" title="Hauptbildschirm">⭐</span>':""}${opts.live===i?'<span class="live">LIVE</span>':""}
       <div class="scr">${i+1}</div><div class="lbl">Monitor ${i+1}</div><div class="sub2">${m.width}×${m.height}${hz?` · ${hz} Hz`:""}</div></div>`}).join("");
-  for(let k=0;k<(opts.virt||0);k++)h+=`<div class="mon virt" title="Virtuelle Monitore sind noch nicht eingebaut (Etappe 3)"><div class="scr">＋</div><div class="lbl">Virtuell ${k+1}</div><div class="sub2"><span class="tag soon">bald</span></div></div>`;
+  for(let k=0;k<(opts.virt||0);k++)h+=`<div class="mon virt" title="Virtuelle Monitore sind noch nicht eingebaut"><div class="scr">＋</div><div class="lbl">Virtuell ${k+1}</div><div class="sub2"><span class="tag soon">bald</span></div></div>`;
   return h}
 function ago(u){if(!u)return"noch nie";const d=Math.max(0,Date.now()/1000-u);if(d<90)return"gerade eben";if(d<5400)return"vor "+Math.round(d/60)+" min";if(d<172800)return"vor "+Math.round(d/3600)+" h";return"vor "+Math.round(d/86400)+" Tagen"}
 function tog(id,label,checked,disabled){return `<label class="tog"><input type="checkbox" ${checked?"checked":""} ${disabled?"disabled":""} data-k="${id}"><span>${label}</span></label>`}
@@ -305,18 +325,32 @@ function render(){
 
   // Verbinden
   const defMon=+(((s.client_settings.find(e=>e.key==="monitor")||{}).value)||0);
-  $("#hosts").innerHTML=s.client.hosts.length?s.client.hosts.map(x=>{
+  const hostRow=(x,quick)=>{
     const mons=x.monitors||[];
-    const monHtml=mons.length?`<div class="mons" style="margin:14px 0 2px">${monCards(mons,{pick:true,sel:defMon})}</div><div class="small muted">Klick auf einen Bildschirm verbindet sofort mit ihm. Im Stream-Fenster wechselst du mit <kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd>.</div>`
-      :`<div class="small muted" style="margin-top:10px">Welche Bildschirme dieser Host hat, siehst du hier nach der ersten Verbindung. Standard: Monitor ${defMon+1}.</div>`;
+    const monHtml=mons.length?`<div class="mons" style="margin:14px 0 2px">${monCards(mons,{pick:true,sel:defMon})}</div>`
+      :`<div class="small muted" style="margin-top:10px">Die Bildschirme dieses Hosts erscheinen hier nach der ersten Verbindung.</div>`;
     return `<div class="hostcard"><div class="host">${ava(x.name)}
-    <div class="grow"><b style="font-size:16px">${esc(x.name)}</b><div class="small muted" style="word-break:break-all">${esc(x.addr||"keine Adresse")}</div></div>
+    <div class="grow"><b style="font-size:16px">${esc(x.name)}</b><div class="small muted" style="word-break:break-all">${x.recent?"zuletzt "+ago(x.recent.at_unix)+" · ":""}${esc(x.addr||"keine Adresse")}</div></div>
     <button class="btn" data-connect="${esc(x.name)}">▶ Verbinden</button>
-    <button class="btn sec small" data-forget="${esc(x.name)}">Entfernen</button></div>${monHtml}</div>`}).join(""):`<div class="empty">Noch kein Host gekoppelt. Unten kannst du einen koppeln. 👇</div>`;
-  document.querySelectorAll("[data-connect]").forEach(b=>b.onclick=async()=>{b.disabled=true;await act("client/connect",{name:b.dataset.connect},"Stream-Fenster wird geöffnet …");b.disabled=false});
+    ${mons.length>1?`<button class="btn sec" data-all="${esc(x.name)}" title="Alle ${mons.length} Bildschirme in eigenen Fenstern öffnen">🪟 Alle</button>`:""}
+    <button class="btn sec icon" data-forget="${esc(x.name)}" title="Host entfernen">✕</button></div>${monHtml}</div>`};
+  $("#hosts").innerHTML=s.client.hosts.length?s.client.hosts.map(x=>hostRow(x)).join(""):`<div class="empty">Noch kein Host gekoppelt – unten kannst du einen koppeln. 👇</div>`;
+  // Schnellstart: zuletzt verbundener Host, ein Klick
+  const qh=s.client.hosts.find(x=>x.recent);
+  const qc=$("#quick-card");
+  if(qh){
+    const r=qh.recent;
+    qc.style.display="block";
+    qc.innerHTML=`<div class="quick">${ava(qh.name)}<div class="grow"><div class="small muted">Weiter wo du warst</div><h2>${esc(qh.name)}</h2><div class="small muted">zuletzt ${ago(r.at_unix)}${r.all?" · alle Bildschirme":(r.monitor!=null?" · Monitor "+(r.monitor+1):"")}</div></div>
+      <button class="btn big" id="quick-go">▶ Verbinden</button>${(qh.monitors||[]).length>1?`<button class="btn sec big" id="quick-all">🪟 Alle Bildschirme</button>`:""}</div>`;
+    $("#quick-go").onclick=async e=>{e.target.disabled=true;await act("client/connect",{name:qh.name,monitor:r.all?null:r.monitor,all:!!r.all},"Öffne Fenster …");e.target.disabled=false};
+    const qa=$("#quick-all");if(qa)qa.onclick=()=>act("client/connect",{name:qh.name,all:true},"Öffne alle Bildschirme …");
+  }else qc.style.display="none";
+  document.querySelectorAll("[data-connect]").forEach(b=>b.onclick=async()=>{b.disabled=true;await act("client/connect",{name:b.dataset.connect},"Öffne Fenster …");b.disabled=false});
+  document.querySelectorAll("[data-all]").forEach(b=>b.onclick=()=>act("client/connect",{name:b.dataset.all,all:true},"Öffne alle Bildschirme …"));
   document.querySelectorAll(".hostcard").forEach(card=>{const name=card.querySelector("[data-connect]").dataset.connect;
-    card.querySelectorAll("[data-mon]").forEach(m=>m.onclick=()=>act("client/connect",{name,monitor:+m.dataset.mon},"Monitor "+(+m.dataset.mon+1)+" wird geöffnet …"))});
-  document.querySelectorAll("[data-forget]").forEach(b=>b.onclick=()=>{if(confirm("Host „"+b.dataset.forget+"“ vergessen? Danach musst du neu koppeln."))act("client/forget",{name:b.dataset.forget},"Entfernt")});
+    card.querySelectorAll("[data-mon]").forEach(m=>m.onclick=()=>act("client/connect",{name,monitor:+m.dataset.mon},"Monitor "+(+m.dataset.mon+1)+" öffnet …"))});
+  document.querySelectorAll("[data-forget]").forEach(b=>b.onclick=()=>{if(confirm("Host „"+b.dataset.forget+"“ entfernen? Danach musst du neu koppeln."))act("client/forget",{name:b.dataset.forget},"Entfernt")});
   if(document.activeElement!==$("#dev-name"))$("#dev-name").value=s.client.name;
 
   // Hosten
@@ -347,6 +381,13 @@ function renderHostExtras(){
   const sessMon=null;
   $("#mon-sub").textContent=mons.length?`Dieser PC hat ${mons.length} Bildschirm${mons.length>1?"e":""}. Freunde können jeden davon ansehen. Weitere (virtuelle) Bildschirme sind geplant.`:"Bildschirme werden ermittelt …";
   $("#host-mons").innerHTML=monCards(mons,{virt:Math.max(1,3-mons.length)});
+  const A=s.audio;
+  if(A){
+    const cable=A.cable;
+    $("#audio-box").innerHTML=(A.outputs.length?`<div class="note ok">🔊 Ton: ${A.outputs.length} Ausgabegerät${A.outputs.length>1?"e":""} gefunden – der Mitschnitt nutzt dein Standardgerät.</div>`:`<div class="note warn">Kein Ausgabegerät gefunden – ohne Soundkarte gibt es keinen Ton zum Gast.</div>`)+
+      (cable?`<div class="note ok">🎤 Mikrofon bereit: Ausgabe auf <b>${esc(cable)}</b>. Wähle in Discord/Teams als Mikrofon das <b>zugehörige Eingabegerät</b> (bei VB-CABLE: „CABLE Output“).</div>`
+        :`<div class="note warn">🎤 Noch kein virtuelles Audiokabel gefunden – ohne das kann der Gast sein Mikrofon nicht zu deinen Programmen schicken. Installiere z. B. das kostenlose <b>VB-CABLE</b> (vb-audio.com/Cable, braucht einmalig Adminrechte) und starte Zenview neu. Alternativ trägst du unter Optionen → „Mikrofon-Ausgabe“ den Namen deines Kabels ein.</div>`);
+  }
   const L=s.link,r=s.reach;
   const net=(L&&L.online)||(r&&(r.upnp==="ok"||r.tailscale_ip));
   const hasDev=h.friends.some(f=>f.devices.length>0);
@@ -416,10 +457,10 @@ function renderFriends(){
   });
 }
 
-const LABELS={monitor:"Standard-Monitor (0 = erster)",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",link_enabled:"Zenview-Netz",relay_url:"Eigener Relay-Server",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen"};
+const LABELS={monitor:"Standard-Monitor (0 = erster)",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",link_enabled:"Zenview-Netz",relay_url:"Eigener Relay-Server",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen",audio:"Ton vom Host hören",volume:"Lautstärke",mic:"Mein Mikrofon senden",mic_device:"Mikrofon-Gerät",audio_device:"Ausgabegerät",allow_audio:"Ton an Gäste senden",allow_mic:"Mikrofon der Gäste annehmen",mic_output:"Mikrofon-Ausgabe (virtuelles Kabel)"};
 const GROUPS={
-  cs:[["🎞️ Bild",["monitor","fps","bitrate_mbps","resolution_height","vsync"]],["🖱️ Fenster & Maus",["fullscreen","capture_mouse_on_connect","show_stats"]]],
-  hs:[["🔌 Verbindung",["hosting_enabled","port","upnp","link_enabled","relay_url"]],["📶 Qualität",["max_bitrate_mbps","max_fps","fec_percent"]],["🛡️ Rechte",["allow_input","allow_gamepad","confirm_new_devices"]]]};
+  cs:[["🎞️ Bild",["monitor","fps","bitrate_mbps","resolution_height","vsync"]],["🖱️ Fenster & Maus",["fullscreen","capture_mouse_on_connect","show_stats"]],["🔊 Ton & Mikrofon",["audio","volume","audio_device","mic","mic_device"]]],
+  hs:[["🔌 Verbindung",["hosting_enabled","port","upnp","link_enabled","relay_url"]],["📶 Qualität",["max_bitrate_mbps","max_fps","fec_percent"]],["🛡️ Rechte",["allow_input","allow_gamepad","confirm_new_devices"]],["🔊 Ton & Mikrofon",["allow_audio","allow_mic","mic_output"]]]};
 function renderSettings(sel,list,path,host){
   const box=$(sel);
   if(box.contains(document.activeElement)&&document.activeElement.tagName==="INPUT"&&document.activeElement.type!=="checkbox")return;

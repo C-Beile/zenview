@@ -46,13 +46,25 @@ struct Pending {
     decision: Option<bool>,
 }
 
+/// Ein offenes Stream-Fenster (eine Sitzung für einen Monitor).
+struct WindowEntry {
+    id: u64,
+    monitor: u8,
+    kicked: Arc<AtomicBool>,
+}
+
+/// Gerade verbundenes Gerät mit seinen offenen Fenstern (ein Fenster pro Host-Monitor).
 struct SessionState {
     friend: String,
     device: String,
     public: String,
     since: Instant,
-    kicked: Arc<AtomicBool>,
+    windows: Vec<WindowEntry>,
+    next_window: u64,
 }
+
+/// Höchstzahl gleichzeitiger Fenster eines Geräts.
+pub const MAX_WINDOWS: usize = 8;
 
 struct State {
     invite: Option<Invite>,
@@ -84,12 +96,19 @@ pub struct Authorized {
 
 pub struct SessionGuard {
     ac: Arc<AccessController>,
+    id: u64,
     pub kicked: Arc<AtomicBool>,
 }
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
-        self.ac.st.lock().unwrap().session = None;
+        let mut st = self.ac.st.lock().unwrap();
+        if let Some(s) = &mut st.session {
+            s.windows.retain(|w| w.id != self.id);
+            if s.windows.is_empty() {
+                st.session = None;
+            }
+        }
     }
 }
 
@@ -138,6 +157,8 @@ pub struct SessionView {
     pub friend: String,
     pub device: String,
     pub seconds: u64,
+    /// Anzahl offener Stream-Fenster dieses Geräts.
+    pub windows: usize,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -340,31 +361,51 @@ impl AccessController {
         Ok(Authorized { friend, device, public: hex::encode(public), allow_input: policy.allow_input, allow_gamepad: policy.allow_gamepad })
     }
 
-    /// Meldet den Start einer Sitzung. Es ist nur eine gleichzeitig erlaubt. Verbindet sich dasselbe
-    /// Gerät erneut (z. B. um den Monitor zu wechseln), ersetzt die neue Sitzung die alte.
-    pub fn begin_session(self: &Arc<Self>, a: &Authorized) -> std::result::Result<SessionGuard, String> {
+    /// Meldet den Start eines Stream-Fensters für `monitor`. Ein Gerät darf mehrere Fenster gleichzeitig
+    /// öffnen (eines pro Monitor); öffnet es denselben Monitor erneut, ersetzt das neue Fenster das alte.
+    /// Ein anderes Gerät wird abgewiesen, solange jemand verbunden ist.
+    pub fn begin_session(self: &Arc<Self>, a: &Authorized, monitor: u8) -> std::result::Result<SessionGuard, String> {
         for _ in 0..50 {
             {
                 let mut st = self.st.lock().unwrap();
-                match &st.session {
+                match &mut st.session {
                     None => {
                         let kicked = Arc::new(AtomicBool::new(false));
-                        st.session = Some(SessionState { friend: a.friend.clone(), device: a.device.clone(), public: a.public.clone(), since: Instant::now(), kicked: kicked.clone() });
-                        return Ok(SessionGuard { ac: self.clone(), kicked });
+                        st.session = Some(SessionState {
+                            friend: a.friend.clone(),
+                            device: a.device.clone(),
+                            public: a.public.clone(),
+                            since: Instant::now(),
+                            windows: vec![WindowEntry { id: 1, monitor, kicked: kicked.clone() }],
+                            next_window: 2,
+                        });
+                        return Ok(SessionGuard { ac: self.clone(), id: 1, kicked });
                     }
-                    Some(s) if s.public == a.public => s.kicked.store(true, Ordering::SeqCst),
+                    Some(s) if s.public == a.public => {
+                        if let Some(old) = s.windows.iter().find(|w| w.monitor == monitor) {
+                            old.kicked.store(true, Ordering::SeqCst); // gleicher Monitor: ersetzen, kurz warten
+                        } else if s.windows.len() >= MAX_WINDOWS {
+                            return Err(format!("Zu viele Fenster gleichzeitig (höchstens {MAX_WINDOWS})"));
+                        } else {
+                            let kicked = Arc::new(AtomicBool::new(false));
+                            let id = s.next_window;
+                            s.next_window += 1;
+                            s.windows.push(WindowEntry { id, monitor, kicked: kicked.clone() });
+                            return Ok(SessionGuard { ac: self.clone(), id, kicked });
+                        }
+                    }
                     Some(s) => return Err(format!("{} ({}) ist bereits mit diesem Host verbunden", s.friend, s.device)),
                 }
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        Err("Die vorherige Sitzung dieses Geräts wurde nicht rechtzeitig beendet".into())
+        Err("Das vorherige Fenster für diesen Monitor wurde nicht rechtzeitig beendet".into())
     }
 
     pub fn kick_active(&self) -> bool {
         match &self.st.lock().unwrap().session {
             Some(s) => {
-                s.kicked.store(true, Ordering::SeqCst);
+                s.windows.iter().for_each(|w| w.kicked.store(true, Ordering::SeqCst));
                 true
             }
             None => false,
@@ -374,7 +415,7 @@ impl AccessController {
     fn kick_if(&self, pred: impl Fn(&SessionState) -> bool) {
         if let Some(s) = &self.st.lock().unwrap().session {
             if pred(s) {
-                s.kicked.store(true, Ordering::SeqCst);
+                s.windows.iter().for_each(|w| w.kicked.store(true, Ordering::SeqCst));
             }
         }
     }
@@ -489,7 +530,7 @@ impl AccessController {
             }),
             pending: st.pending.iter().filter(|p| p.decision.is_none()).map(|p| PendingView { id: p.id, kind: p.kind, friend: p.friend.clone(), device: p.device.clone(), age_s: p.created.elapsed().as_secs() }).collect(),
             events: st.events.iter().cloned().collect(),
-            session: st.session.as_ref().map(|s| SessionView { friend: s.friend.clone(), device: s.device.clone(), seconds: s.since.elapsed().as_secs() }),
+            session: st.session.as_ref().map(|s| SessionView { friend: s.friend.clone(), device: s.device.clone(), seconds: s.since.elapsed().as_secs(), windows: s.windows.len() }),
         }
     }
 

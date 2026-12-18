@@ -3,7 +3,7 @@
 Eigene Remote-Desktop-/Game-Streaming-Lösung für Windows in Rust: niedrige Latenz,
 Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Administratorrechte**.
 
-## Status: Etappe 1 von 6 + Oberfläche + Freundesverwaltung
+## Status: Etappen 1, 2, 3 (teilweise), 4 (teilweise) + Oberfläche + Freundesverwaltung
 
 > **Wichtig:** Dieser Stand wurde auf Linux entwickelt. Automatisch getestet sind Protokoll,
 > Zugriffsregeln und die Oberfläche (Linux) sowie Koppeln/Oberfläche/Host-Freigabe auf einem
@@ -26,10 +26,14 @@ Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Admi
 | Latenz-/FPS-/Bitraten-Anzeige | in der Fenstertitelzeile (Host / Netz≈RTT÷2 / Client getrennt) |
 | Internet-Zugang: automatische Router-Freigabe (UPnP), CGNAT-/Tailscale-Erkennung, passende Adresse für Freunde | implementiert, Berechnung getestet, **an echten Routern ungetestet**; hinter CGNAT hilft nur ein VPN (Tailscale) |
 | **Zenview-Netz**: Verbindung über das Internet ohne Portfreigabe, auch hinter CGNAT (QUIC, Hole-Punching, Relay-Fallback, Adresse `zv:…`) | implementiert; **lokal getestet** (Koppeln, Sitzung, UDP-Datagramme über die Brücke); **echtes Hole-Punching/Relay in realen Netzen ungetestet** |
-| Ton, Mikrofon, Webcam, mehrere Monitore/Fenster, LAN-Suche | **noch nicht vorhanden** (Etappen 2–6) |
+| **Mehrere Fenster**: jeder Host-Monitor in einem eigenen Fenster (Dashboard „Alle Monitore“, `Strg+Alt+1…9`), eigene Sitzung je Fenster, Start-Animation | implementiert, **Protokoll/Zugriffsregeln getestet** (Linux); Fenster, Animation, Mehrfach-Streaming **ungetestet auf Hardware** |
+| **Dashboard im Stream** (Statuskapsel oben im Fenster, klappt zum Panel auf: Bild/Latenz, Ton, Mikro, Steuern/Zuschauen, Monitore, Vollbild, Trennen) | implementiert, Layout-Logik getestet (Windows-CI); **Aussehen ungetestet** |
+| **Ton Host → Client** (WASAPI-Mitschnitt, 48 kHz Stereo, Jitter-Buffer) | implementiert; Format-Wandlung/Puffer **Unit-getestet**; echtes Audio **ungetestet auf Hardware** |
+| **Mikrofon Client → Host** (standardmäßig aus, jederzeit abschaltbar; Ausgabe auf ein virtuelles Audiokabel am Host) | implementiert, **ungetestet**; braucht am Host ein virtuelles Audiokabel (z. B. VB-CABLE, **nicht** mitgeliefert) |
+| Webcam, virtuelle Monitore, LAN-Suche | **noch nicht vorhanden** (brauchen Treiber bzw. Windows-11-Funktionen; werden erst gebaut, wenn sie sicher testbar sind) |
 
 Bekannte Einschränkungen: nur H.264; nur IPv4-Host-Bind; Steuerkanal per TCP
-(Internet-Betrieb nur über Portweiterleitung oder VPN wie Tailscale); eine Sitzung gleichzeitig; Auflösungswechsel am Host
+(Internet-Betrieb nur über Portweiterleitung oder VPN wie Tailscale); ein Gerät gleichzeitig (mit mehreren Fenstern); Ton/Mikrofon nur im Hauptfenster (dem ersten); NVENC-Sitzungslimit der Grafikkarte begrenzt die Zahl gleichzeitiger Fenster; Auflösungswechsel am Host
 beendet die Sitzung; Sperrbildschirm/UAC-Dialoge und Fenster mit Administratorrechten sind
 ohne Admin-Start des Hosts weder sichtbar noch bedienbar (Windows-Sicherheitsgrenze, UIPI);
 die Oberfläche braucht Microsoft Edge oder Chrome (sonst öffnet sie sich im Standardbrowser).
@@ -93,7 +97,7 @@ Beide Seiten brauchen nur `zenview.exe` aus der ZIP (CI-Artefakt `Zenview-portab
 3. **Client:** beim Host auf **Verbinden** klicken → Stream-Fenster öffnet sich.
 4. Prüfen: Bild erscheint; Banner „… ist mit diesem PC verbunden“ am Host; Maus/Tastatur steuern den Host;
    Titelzeile zeigt fps, Mbit/s und Latenzanteile. `Strg+Alt+M` fängt die Maus (Spielmodus),
-   `Strg+Alt+F` Vollbild, `Strg+Alt+Q` trennen. „Trennen“ im Banner oder in der Oberfläche beendet die Sitzung.
+   `Strg+Alt+F` Vollbild, `Strg+Alt+D` Dashboard, `Strg+Alt+S` Ton stumm, `Strg+Alt+K` Mikrofon, `Strg+Alt+1…9` weiteren Monitor öffnen, `Strg+Alt+Q` trennen. „Trennen“ im Banner oder in der Oberfläche beendet die Sitzung.
 5. Sicherheit prüfen: ein zweites Gerät ohne Einladung darf nicht verbinden; „Sperren“ wirft das Gerät sofort raus.
 6. Optional Gamepad: ViGEmBus am Host installiert (einmalig, Admin) und Controller am Client.
 7. Rückmeldung bitte: Latenzwerte der Titelzeile (Host/Netz/Client), Auflösung, GPU-Modelle, Fehlermeldungen
@@ -112,7 +116,7 @@ Konsolenvarianten (ohne Oberfläche): `zenview-host.exe --pair <Freund>`, `zenvi
   anderen PC oder Benutzer, ist sie unbrauchbar. **Grenze:** Schadsoftware, die als dein Benutzer läuft, kann DPAPI ebenfalls nutzen.
 - Oberfläche: lauscht nur auf `127.0.0.1`, mit zufälligem Token, Prüfung des Host-Headers (DNS-Rebinding), ohne CORS.
   Das Token steht in `zenview-data\ui.json` (nur für dein Benutzerkonto lesbar, sofern der Ordner nicht freigegeben ist).
-- Während einer Verbindung zeigt der Host immer ein Banner mit „Trennen“. Mikrofon/Webcam-Schalter kommen mit Etappen 4/5.
+- Während einer Verbindung zeigt der Host immer ein Banner mit „Trennen“. Das Mikrofon des Gastes ist standardmäßig aus und im Stream-Dashboard jederzeit abschaltbar; Webcam kommt später.
 - Nicht geprüft: kein externes Sicherheits-Audit, kein Schutz vor Schadsoftware auf Host oder Client.
 
 ## Lizenz

@@ -13,6 +13,12 @@ fn parse_bool(v: &str) -> Result<bool> {
     }
 }
 
+/// Gerätename aus der Eingabe: „(Standard)“ bzw. leer = Standardgerät.
+fn device_name(v: &str) -> String {
+    let v = v.trim();
+    if v == "(Standard)" { String::new() } else { v.chars().take(120).collect() }
+}
+
 fn parse_num<T: std::str::FromStr + PartialOrd + std::fmt::Display>(v: &str, min: T, max: T) -> Result<T> {
     let n: T = v.parse().map_err(|_| Error::Config(format!("'{v}' ist keine gültige Zahl")))?;
     if n < min || n > max {
@@ -63,11 +69,21 @@ pub struct ClientSettings {
     pub capture_mouse_on_connect: bool,
     /// Latenz-/FPS-Anzeige in der Titelzeile.
     pub show_stats: bool,
+    /// Ton des Hosts hier abspielen.
+    pub audio: bool,
+    /// Lautstärke 0..100.
+    pub volume: u8,
+    /// Mein Mikrofon an den Host senden. Standardmäßig aus (Privatsphäre): erst bewusst einschalten.
+    pub mic: bool,
+    /// Mikrofon-Gerät (Teil des Namens); leer = Standardmikrofon.
+    pub mic_device: String,
+    /// Ausgabegerät für den Host-Ton (Teil des Namens); leer = Standard-Lautsprecher.
+    pub audio_device: String,
 }
 
 impl Default for ClientSettings {
     fn default() -> Self {
-        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, show_stats: true }
+        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, show_stats: true, audio: true, volume: 100, mic: false, mic_device: String::new(), audio_device: String::new() }
     }
 }
 
@@ -85,6 +101,7 @@ impl ClientSettings {
     pub fn sanitize(&mut self) {
         self.fps = self.fps.clamp(10, 144);
         self.bitrate_mbps = self.bitrate_mbps.clamp(1, 200);
+        self.volume = self.volume.min(100);
         if self.resolution_height != 0 {
             self.resolution_height = self.resolution_height.clamp(240, 4320);
         }
@@ -102,6 +119,11 @@ impl ClientSettings {
             "fullscreen" => self.fullscreen = parse_bool(v)?,
             "capture_mouse_on_connect" => self.capture_mouse_on_connect = parse_bool(v)?,
             "show_stats" => self.show_stats = parse_bool(v)?,
+            "audio" => self.audio = parse_bool(v)?,
+            "volume" => self.volume = parse_num(v, 0, 100)?,
+            "mic" => self.mic = parse_bool(v)?,
+            "mic_device" => self.mic_device = device_name(v),
+            "audio_device" => self.audio_device = device_name(v),
             _ => return Err(Error::Config(format!("unbekannte Einstellung '{key}'"))),
         }
         Ok(())
@@ -109,6 +131,7 @@ impl ClientSettings {
 
     pub fn entries(&self) -> Vec<Entry> {
         let b = |v: bool| if v { "an" } else { "aus" }.to_string();
+        let d = |v: &str| if v.is_empty() { "(Standard)".to_string() } else { v.to_string() };
         vec![
             Entry { key: "monitor", value: self.monitor.to_string(), help: "Host-Monitor, der gestreamt wird (Index, siehe zenview-host --list-monitors)" },
             Entry { key: "fps", value: self.fps.to_string(), help: "Ziel-Bildrate 10..144" },
@@ -118,6 +141,11 @@ impl ClientSettings {
             Entry { key: "fullscreen", value: b(self.fullscreen), help: "im Vollbild starten" },
             Entry { key: "capture_mouse_on_connect", value: b(self.capture_mouse_on_connect), help: "Maus beim Verbinden fangen (Spielmodus, relative Bewegung)" },
             Entry { key: "show_stats", value: b(self.show_stats), help: "Latenz/FPS/Bitrate in der Titelzeile anzeigen" },
+            Entry { key: "audio", value: b(self.audio), help: "Ton des Host-PCs hier abspielen" },
+            Entry { key: "volume", value: self.volume.to_string(), help: "Lautstärke des Host-Tons (0..100)" },
+            Entry { key: "mic", value: b(self.mic), help: "Mein Mikrofon an den Host senden (aus = nichts verlässt meinen PC). Auch im Stream jederzeit mit Strg+Alt+K umschaltbar" },
+            Entry { key: "mic_device", value: d(&self.mic_device), help: "Welches Mikrofon (Teil des Namens, z. B. 'Headset'); leer = Standardmikrofon" },
+            Entry { key: "audio_device", value: d(&self.audio_device), help: "Auf welchem Ausgabegerät der Host-Ton läuft (Teil des Namens); leer = Standard" },
         ]
     }
 }
@@ -147,11 +175,18 @@ pub struct HostSettings {
     pub link_enabled: bool,
     /// Eigener Relay-Server (URL) statt der Standard-Relays; leer = Standard.
     pub relay_url: String,
+    /// Ton dieses PCs an verbundene Clients senden.
+    pub allow_audio: bool,
+    /// Mikrofon des Clients annehmen und auf dem Ausgabegerät `mic_output` abspielen.
+    pub allow_mic: bool,
+    /// Ausgabegerät (Teil des Namens), das als „Mikrofon“ dient, z. B. der Eingang eines virtuellen Audiokabels
+    /// („CABLE Input“). Leer = automatisch nach bekannten virtuellen Kabeln suchen.
+    pub mic_output: String,
 }
 
 impl Default for HostSettings {
     fn default() -> Self {
-        HostSettings { hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
+        HostSettings { allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
     }
 }
 
@@ -187,6 +222,9 @@ impl HostSettings {
             "confirm_new_devices" => self.confirm_new_devices = parse_bool(v)?,
             "upnp" => self.upnp = parse_bool(v)?,
             "link_enabled" => self.link_enabled = parse_bool(v)?,
+            "allow_audio" => self.allow_audio = parse_bool(v)?,
+            "allow_mic" => self.allow_mic = parse_bool(v)?,
+            "mic_output" => self.mic_output = device_name(v),
             "relay_url" => {
                 let v = v.trim();
                 let v = if v == "(Standard)" { "" } else { v };
@@ -210,6 +248,9 @@ impl HostSettings {
             Entry { key: "fec_percent", value: self.fec_percent.to_string(), help: "Fehlerkorrektur in % (0..50); mehr = robuster bei Paketverlust, kostet Bandbreite" },
             Entry { key: "allow_input", value: b(self.allow_input), help: "Tastatur/Maus vom Client zulassen (aus = nur zuschauen)" },
             Entry { key: "allow_gamepad", value: b(self.allow_gamepad), help: "Gamepad vom Client zulassen" },
+            Entry { key: "allow_audio", value: b(self.allow_audio), help: "Ton dieses PCs an den Client senden" },
+            Entry { key: "allow_mic", value: b(self.allow_mic), help: "Mikrofon des Clients annehmen (nur wenn der Client es einschaltet)" },
+            Entry { key: "mic_output", value: if self.mic_output.is_empty() { "(Standard)".into() } else { self.mic_output.clone() }, help: "Ausgabegerät, das als Mikrofon dient (virtuelles Audiokabel, z. B. 'CABLE Input'); leer = automatisch suchen" },
             Entry { key: "link_enabled", value: b(self.link_enabled), help: "Zenview-Netz: Verbindungen über das Internet auch hinter CGNAT/Router ohne Portfreigabe (nutzt Relay-Server, die nur verschlüsselte Pakete sehen); wirkt nach Neustart" },
             Entry { key: "relay_url", value: if self.relay_url.is_empty() { "(Standard)".into() } else { self.relay_url.clone() }, help: "eigener Relay-Server (https://…) statt der Standard-Relays; leer lassen für Standard; nach Neustart" },
             Entry { key: "upnp", value: b(self.upnp), help: "Port beim Start automatisch im Router freigeben (UPnP), damit Freunde aus dem Internet verbinden können; wirkt nach Neustart" },

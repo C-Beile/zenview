@@ -17,7 +17,7 @@ struct Be;
 impl zenview_ui::Backend for Be {
     fn host_available(&self) -> bool { true }
     fn host_port(&self) -> u16 { 1 }
-    fn connect(&self, _: &str, _: Option<u8>) -> Result<(), String> { Ok(()) }
+    fn connect(&self, _: &str, _: Option<u8>, _: bool) -> Result<(), String> { Ok(()) }
     fn quit(&self) {}
 }
 
@@ -53,6 +53,8 @@ fn spawn_host(access: Arc<AccessController>) -> u16 {
                             host_name: "H".into(),
                             monitors: vec![MonitorInfo { index: 0, name: "m".into(), width: 1920, height: 1080, refresh_hz: 60 }],
                             stream: StreamInfo { monitor: 0, width: 1920, height: 1080, fps: 60, bitrate_kbps: 1000 },
+                            features: 0,
+                            note: String::new(),
                         }));
                         std::thread::sleep(Duration::from_millis(1500)); // Sitzung „läuft“
                         drop(adm);
@@ -66,7 +68,7 @@ fn spawn_host(access: Arc<AccessController>) -> u16 {
 }
 
 fn hello() -> ClientHello {
-    ClientHello { name: "x".into(), monitor: 0, max_fps: 60, bitrate_kbps: 1000, target_height: 0 }
+    ClientHello { name: "x".into(), monitor: 0, max_fps: 60, bitrate_kbps: 1000, target_height: 0, features: 0 }
 }
 
 #[test]

@@ -100,11 +100,11 @@ impl zenview_ui::Backend for AppBackend {
             Vec::new()
         }
     }
-    fn connect(&self, host_name: &str, monitor: Option<u8>) -> Result<(), String> {
+    fn connect(&self, host_name: &str, monitor: Option<u8>, all: bool) -> Result<(), String> {
         #[cfg(windows)]
         {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let mut cmd = std::process::Command::new(exe);
+            let mut cmd = std::process::Command::new(&exe);
             cmd.arg("connect").arg(host_name);
             if let Some(m) = monitor {
                 cmd.arg("--monitor").arg(m.to_string());
@@ -113,13 +113,50 @@ impl zenview_ui::Backend for AppBackend {
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
+            if all {
+                // Die weiteren Monitore als Zusatzfenster, nacheinander „aufploppend“.
+                let first = monitor.unwrap_or_else(|| zenview_proto::settings::ClientSettings::load().map(|s| s.monitor).unwrap_or(0));
+                let others: Vec<u8> = zenview_proto::monitors::load(host_name).iter().map(|m| m.index).filter(|i| *i != first).collect();
+                let host = host_name.to_string();
+                std::thread::spawn(move || {
+                    for (k, n) in others.into_iter().enumerate() {
+                        std::thread::sleep(std::time::Duration::from_millis(900));
+                        let child = std::process::Command::new(&exe).arg("connect").arg(&host).arg("--monitor").arg(n.to_string()).arg("--secondary").arg("--slot").arg((k + 1).to_string()).spawn();
+                        if let Ok(mut c) = child {
+                            std::thread::spawn(move || {
+                                let _ = c.wait();
+                            });
+                        }
+                    }
+                });
+            }
             Ok(())
         }
         #[cfg(not(windows))]
         {
-            let _ = (host_name, monitor);
+            let _ = (host_name, monitor, all);
             Err("Streamen ist nur unter Windows möglich (hier läuft nur die Oberfläche zum Testen).".into())
         }
+    }
+    fn audio_info(&self) -> serde_json::Value {
+        // Geräteliste ändert sich selten; kurz zwischenspeichern, damit die 1-s-Abfrage der Oberfläche nichts kostet.
+        static CACHE: Mutex<Option<(std::time::Instant, serde_json::Value)>> = Mutex::new(None);
+        let mut c = CACHE.lock().unwrap();
+        if let Some((t, v)) = c.as_ref() {
+            if t.elapsed() < std::time::Duration::from_secs(5) {
+                return v.clone();
+            }
+        }
+        let outs = zenview_audio::output_devices();
+        let st = zenview_proto::settings::HostSettings::load().unwrap_or_default();
+        let cable = if st.mic_output.is_empty() {
+            zenview_audio::pick_virtual_cable(&outs).cloned()
+        } else {
+            outs.iter().find(|n| n.to_lowercase().contains(&st.mic_output.to_lowercase())).cloned()
+        };
+        let v = serde_json::json!({ "outputs": outs, "cable": cable });
+        *c = Some((std::time::Instant::now(), v.clone()));
+        v
     }
     fn reach(&self) -> Option<Arc<zenview_ui::reach::Reach>> {
         self.reach.clone()

@@ -76,6 +76,6 @@ pub fn admit(access: &Arc<AccessController>, tx: &mut SecureSender, rx: &mut Sec
         return Err(reject("Der Host nimmt gerade keine Verbindungen an".into()));
     }
     let auth = access.authorize_session(&est.peer_public).map_err(&mut reject)?;
-    let guard = access.begin_session(&auth).map_err(&mut reject)?;
+    let guard = access.begin_session(&auth, hello.monitor).map_err(&mut reject)?;
     Ok(Admitted { hello, auth, guard })
 }

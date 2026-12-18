@@ -2,7 +2,6 @@
 
 use zenview_proto::control::{GamepadState, InputEvent};
 use gilrs::{Axis, Button, Gilrs};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +10,7 @@ fn axis(v: f32) -> i16 {
     (v.clamp(-1.0, 1.0) * 32767.0) as i16
 }
 
-pub fn run(out: Sender<InputEvent>, stop: Arc<AtomicBool>) {
+pub fn run(out: Sender<InputEvent>, shared: Arc<crate::state::Shared>) {
     let mut g = match Gilrs::new() {
         Ok(g) => g,
         Err(e) => {
@@ -20,7 +19,7 @@ pub fn run(out: Sender<InputEvent>, stop: Arc<AtomicBool>) {
         }
     };
     let mut last: [Option<GamepadState>; 4] = [None; 4];
-    while !stop.load(Ordering::Relaxed) {
+    while !shared.stopped() {
         while g.next_event().is_some() {}
         for (idx, (_, pad)) in g.gamepads().take(4).enumerate() {
             const MAP: [(Button, u16); 14] = [

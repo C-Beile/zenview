@@ -9,6 +9,10 @@ use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 
 pub const KIND_HELLO: u8 = 1;
 pub const KIND_VIDEO: u8 = 2;
+/// Host → Client: Ton des Hosts (PCM, siehe `audio`).
+pub const KIND_AUDIO: u8 = 3;
+/// Client → Host: Mikrofon des Clients.
+pub const KIND_MIC: u8 = 4;
 pub const HEADER: usize = 13;
 pub const TAG: usize = 16;
 

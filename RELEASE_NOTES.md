@@ -1,4 +1,20 @@
-## Zenview v0.1.8 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
+## Zenview v0.1.9 – Testversion (Ton, Mikrofon, mehrere Fenster, Dashboard, neue Oberfläche)
+
+**Wichtig vorab – was getestet ist und was nicht:** Alles Neue ist nur auf Linux (Logik, Protokoll) und in der Windows-CI (kompiliert, Logik-Tests, Geräteliste) geprüft. **Nichts davon wurde bisher auf echter Hardware gesehen** (Ton, Mikrofon, Fenster, Animation, Dashboard). Der Fix für den weißen Bildschirm aus v0.1.8 ist ebenfalls noch nicht von dir bestätigt. Bitte beide Seiten auf v0.1.9 bringen (das Protokoll hat sich geändert).
+
+**Neu**
+- **Mehrere Fenster:** jeder Host-Monitor in einem eigenen Fenster, alle gleichzeitig. „🪟 Alle Bildschirme“ in der Oberfläche, `Strg+Alt+1…9` im Stream (öffnet zusätzlich, ersetzt nicht mehr). Jedes Fenster hat eine eigene verschlüsselte Sitzung; die Host-Leiste ist für alle gemeinsam. Zusatzfenster senden keinen Ton/Mikrofon/Gamepad – das macht das erste Fenster.
+- **Start-Animation:** beim Verbinden „blopt“ eine Karte an der Maus auf, wächst auf Fenstergröße, zeigt „Verbinde …“ und blendet aus, sobald das erste Bild da ist (rein kosmetisch).
+- **Dashboard im Stream:** oben mittig eine Statuskapsel („● 60 fps · 12 ms“); Maus darauf oder `Strg+Alt+D` klappt ein Panel auf: Bild/Latenz, Ton (mit Pegel), Mikrofon (mit Pegel), Steuern/Zuschauen, Monitore (offen/zu), Vollbild, Trennen.
+- **Ton Host → Client** (WASAPI-Mitschnitt des Standard-Ausgabegeräts, 48 kHz Stereo, ohne Treiber, ohne Admin). `Strg+Alt+S` stumm.
+- **Mikrofon Client → Host:** standardmäßig **aus**, im Dashboard oder mit `Strg+Alt+K` jederzeit an/aus (aus = Gerät wird sofort freigegeben). Am Host wird es auf ein **virtuelles Audiokabel** ausgegeben. **Das Kabel ist nicht dabei:** installiere z. B. VB-CABLE (einmalig Adminrechte, optional) – Zenview findet es automatisch; in Discord/Teams wählst du dann „CABLE Output“ als Mikrofon. Ohne Kabel zeigt das Dashboard „Host nicht bereit“.
+- **Neue Oberfläche:** ruhiger, weicher, freundlicheres Logo, kürzere Texte, „Weiter wo du warst“ (ein Klick verbindet mit dem zuletzt benutzten Host/Fenster-Layout), Hosts nach letzter Nutzung sortiert.
+
+**Bewusst noch nicht eingebaut:** Webcam zum Host und virtuelle Monitore. Beide brauchen Treiber/Windows-11-Funktionen, die ich nicht blind auf deine Rechner loslassen will; sie kommen, sobald ich sie sicher testen kann.
+
+**Grenzen:** Das NVENC-Sitzungslimit deiner Grafikkarte begrenzt gleichzeitige Fenster (neuere Treiber erlauben meist 8). Schließt du das erste Fenster, endet der Ton (Zusatzfenster laufen weiter).
+
+### Vorherige Version: v0.1.8 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
 
 **Neu in v0.1.8 (gleicher Inhalt wie v0.1.7, plus):** Hat ein Grafikgerät keinen Video-Prozessor, läuft die Anzeige jetzt trotzdem (CPU-Weg) statt mit „Grafik-Initialisierung fehlgeschlagen“ abzubrechen. Dieser Weg wird in der Windows-CI jetzt wirklich ausgeführt (in v0.1.7 wurde der Test dort übersprungen).
 

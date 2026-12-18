@@ -6,7 +6,8 @@ use crate::input::Injector;
 use crate::nvenc::Encoder;
 use anyhow::{anyhow, Context, Result};
 use zenview_proto::control::*;
-use zenview_proto::media::{MediaCrypto, KIND_HELLO, KIND_VIDEO};
+use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_MIC};
+use zenview_proto::media::{MediaCrypto, KIND_AUDIO, KIND_HELLO, KIND_MIC, KIND_VIDEO};
 use zenview_proto::session::*;
 use zenview_proto::access::AccessController;
 use zenview_proto::hostnet::{self, Accepted, Admitted};
@@ -38,10 +39,37 @@ pub struct Config {
     pub settings: zenview_proto::settings::HostSettings,
 }
 
+/// Pro Sitzung am gemeinsamen UDP-Socket: wer sind wir, wohin senden wir, was wurde angefordert.
+struct UdpSession {
+    crypto: Arc<MediaCrypto>,
+    addr: Mutex<Option<SocketAddr>>,
+    want_idr: AtomicBool,
+    last_seq: AtomicU64,
+    /// Ziel für das Mikrofon des Clients (nur gesetzt, wenn der Host es annimmt).
+    mic: Mutex<Option<Arc<Mutex<JitterBuffer>>>>,
+}
+
+/// Räumt beim Verlassen von `run_session` immer auf (auch bei Fehlern): UDP-Zuordnung und Host-Leiste.
+struct SessionCleanup {
+    srv: Arc<Server>,
+    usess: Arc<UdpSession>,
+}
+
+impl Drop for SessionCleanup {
+    fn drop(&mut self) {
+        self.srv.udp_sessions.lock().unwrap().retain(|x| !Arc::ptr_eq(x, &self.usess));
+        self.srv.banner_release();
+    }
+}
+
 pub struct Server {
     access: Arc<AccessController>,
     cfg: Config,
     udp: UdpSocket,
+    /// Alle laufenden Sitzungen (mehrere Fenster) – der Verteiler ordnet eingehende Pakete per Session-ID zu.
+    udp_sessions: Mutex<Vec<Arc<UdpSession>>>,
+    /// Geteilte Host-Leiste: eine für alle Fenster, solange mindestens eines offen ist.
+    banner: Mutex<(usize, Option<Arc<Banner>>)>,
 }
 
 impl Server {
@@ -55,10 +83,71 @@ impl Server {
             UdpSocket::from(s)
         };
         access.set_hosting_enabled(cfg.settings.hosting_enabled);
-        Ok(Arc::new(Server { access, cfg, udp }))
+        Ok(Arc::new(Server { access, cfg, udp, udp_sessions: Mutex::new(Vec::new()), banner: Mutex::new((0, None)) }))
+    }
+
+    /// Ein Empfangs-Thread für alle Sitzungen: liest Pakete vom gemeinsamen UDP-Socket und ordnet sie über die
+    /// Session-ID (Bytes 1..5) der richtigen Sitzung zu. So stören sich mehrere Fenster nicht.
+    fn spawn_udp_dispatcher(self: &Arc<Self>) -> Result<()> {
+        let sock = self.udp.try_clone()?;
+        sock.set_read_timeout(Some(Duration::from_millis(500)))?;
+        let me = self.clone();
+        std::thread::Builder::new().name("udp-dispatch".into()).spawn(move || {
+            let mut buf = [0u8; 2048];
+            loop {
+                let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+                if n < zenview_proto::media::HEADER + zenview_proto::media::TAG {
+                    continue;
+                }
+                let sid = u32::from_be_bytes(buf[1..5].try_into().unwrap());
+                let sess = me.udp_sessions.lock().unwrap().iter().find(|s| s.crypto.session_id == sid).cloned();
+                let Some(sess) = sess else { continue };
+                match sess.crypto.open(&buf[..n]) {
+                    Ok((KIND_HELLO, seq, _)) => {
+                        if seq > sess.last_seq.load(Ordering::Relaxed) {
+                            sess.last_seq.store(seq, Ordering::Relaxed);
+                            let mut a = sess.addr.lock().unwrap();
+                            if *a != Some(from) {
+                                log::info!("Client-UDP-Adresse: {from}");
+                                *a = Some(from);
+                                sess.want_idr.store(true, Ordering::SeqCst);
+                            }
+                        }
+                    }
+                    Ok((KIND_MIC, seq, pt)) => {
+                        let sink = sess.mic.lock().unwrap().clone();
+                        if let (Some(sink), Some(samples)) = (sink, audio::bytes_to_samples(&pt)) {
+                            sink.lock().unwrap().push(seq.saturating_sub(audio::SEQ_BASE), &samples);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })?;
+        Ok(())
+    }
+
+    fn banner_acquire(&self, who: String) -> Arc<Banner> {
+        let mut b = self.banner.lock().unwrap();
+        b.0 += 1;
+        if let Some(x) = &b.1 {
+            return x.clone();
+        }
+        let n = Arc::new(Banner::show(who));
+        b.1 = Some(n.clone());
+        n
+    }
+
+    fn banner_release(&self) {
+        let mut b = self.banner.lock().unwrap();
+        b.0 = b.0.saturating_sub(1);
+        if b.0 == 0 {
+            b.1 = None; // letzte Referenz → Leiste verschwindet
+        }
     }
 
     pub fn serve(self: Arc<Self>) -> Result<()> {
+        self.spawn_udp_dispatcher()?;
         let listener = TcpListener::bind(("0.0.0.0", self.cfg.port))?;
         log::info!("Warte auf Verbindungen (TCP+UDP {}) …", self.cfg.port);
         for conn in listener.incoming() {
@@ -144,6 +233,33 @@ impl Server {
         };
         let mon = &monitors[idx];
         let st = &self.cfg.settings;
+
+        // Ton / Mikrofon: nur, was der Client wünscht UND der Host erlaubt (und technisch möglich ist).
+        let mut feats = 0u32;
+        let mut notes: Vec<String> = Vec::new();
+        if hello.features & FEATURE_AUDIO != 0 {
+            if st.allow_audio {
+                feats |= FEATURE_AUDIO;
+            } else {
+                notes.push("Ton ist am Host ausgeschaltet".into());
+            }
+        }
+        let mut mic_dev: Option<String> = None;
+        if hello.features & FEATURE_MIC != 0 {
+            if !st.allow_mic {
+                notes.push("Mikrofon ist am Host ausgeschaltet".into());
+            } else {
+                let outs = zenview_audio::list_devices(zenview_audio::Flow::Render);
+                let dev = if st.mic_output.is_empty() { zenview_audio::pick_virtual_cable(&outs).cloned() } else { outs.iter().find(|n| n.to_lowercase().contains(&st.mic_output.to_lowercase())).cloned() };
+                match dev {
+                    Some(d) => {
+                        feats |= FEATURE_MIC;
+                        mic_dev = Some(d);
+                    }
+                    None => notes.push("Am Host fehlt ein virtuelles Audiokabel, das als Mikrofon dient".into()),
+                }
+            }
+        }
         let welcome = Welcome {
             host_name: self.access.host_name(),
             monitors: monitors
@@ -151,42 +267,63 @@ impl Server {
                 .map(|m| MonitorInfo { index: m.index, name: m.name.clone(), width: m.width(), height: m.height(), refresh_hz: m.refresh_hz })
                 .collect(),
             stream: StreamInfo { monitor: mon.index, width: w, height: h, fps: fps as u8, bitrate_kbps: bitrate },
+            features: feats,
+            note: notes.join("; "),
         };
         log::info!("Schritt: Welcome senden ({w}x{h} @ {fps} fps, {bitrate} kbit/s)");
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
 
-        let banner = Banner::show(peer_name.clone());
+        let banner = self.banner_acquire(peer_name.clone());
         let mut injector = Injector::new(mon.rect, st.allow_input && auth.allow_input, st.allow_gamepad && auth.allow_gamepad);
         let crypto = Arc::new(MediaCrypto::new(&MediaKeys::derive(&est.handshake_hash), Role::Host));
 
         let stop = Arc::new(AtomicBool::new(false));
-        let want_idr = Arc::new(AtomicBool::new(true));
-        let client_addr: Arc<Mutex<Option<SocketAddr>>> = Arc::new(Mutex::new(None));
+        // Bricht der Aufbau irgendwo per `?` ab, müssen Ton-/Video-Threads trotzdem enden.
+        struct StopOnDrop(Arc<AtomicBool>);
+        impl Drop for StopOnDrop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let _stop_guard = StopOnDrop(stop.clone());
+        let usess = Arc::new(UdpSession { crypto: crypto.clone(), addr: Mutex::new(None), want_idr: AtomicBool::new(true), last_seq: AtomicU64::new(0), mic: Mutex::new(None) });
+        self.udp_sessions.lock().unwrap().push(usess.clone());
+        let _cleanup = SessionCleanup { srv: self.clone(), usess: usess.clone() };
 
-        // UDP-Hello-Empfang (lernt die Client-Adresse, NAT-freundlich)
-        let udp_rx = {
+        // Ton-Threads
+        let mut audio_threads: Vec<std::thread::JoinHandle<()>> = Vec::new();
+        if feats & FEATURE_AUDIO != 0 {
+            let (stop, usess, crypto) = (stop.clone(), usess.clone(), crypto.clone());
             let sock = self.udp.try_clone()?;
-            sock.set_read_timeout(Some(Duration::from_millis(200)))?;
-            let (crypto, stop, addr, idr) = (crypto.clone(), stop.clone(), client_addr.clone(), want_idr.clone());
-            std::thread::spawn(move || {
-                let mut buf = [0u8; 2048];
-                let mut last_seq = 0u64;
-                while !stop.load(Ordering::Relaxed) {
-                    let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
-                    if let Ok((KIND_HELLO, seq, _)) = crypto.open(&buf[..n]) {
-                        if seq > last_seq {
-                            last_seq = seq;
-                            let mut a = addr.lock().unwrap();
-                            if *a != Some(from) {
-                                log::info!("Client-UDP-Adresse: {from}");
-                                *a = Some(from);
-                                idr.store(true, Ordering::SeqCst);
-                            }
+            audio_threads.push(std::thread::Builder::new().name("audio-out".into()).spawn(move || {
+                let mut pk = Packetizer::default();
+                let mut seq = audio::SEQ_BASE;
+                let res = zenview_audio::capture(true, "", &|| stop.load(Ordering::Relaxed), &mut |samples| {
+                    for p in pk.push(samples) {
+                        seq += 1;
+                        let to = *usess.addr.lock().unwrap();
+                        if let Some(to) = to {
+                            let _ = sock.send_to(&crypto.seal(KIND_AUDIO, seq, &p), to);
                         }
                     }
+                });
+                if let Err(e) = res {
+                    log::warn!("Ton-Übertragung beendet: {e:#}");
                 }
-            })
-        };
+            })?);
+        }
+        if let Some(dev) = mic_dev {
+            let jitter = Arc::new(Mutex::new(JitterBuffer::new(30, 120)));
+            *usess.mic.lock().unwrap() = Some(jitter.clone());
+            self.access.event(format!("Mikrofon von {peer_name} wird auf '{dev}' ausgegeben"));
+            let stop = stop.clone();
+            audio_threads.push(std::thread::Builder::new().name("mic-in".into()).spawn(move || {
+                let vol = std::sync::atomic::AtomicU8::new(100);
+                if let Err(e) = zenview_audio::render(&dev, true, &|| stop.load(Ordering::Relaxed), &jitter, &vol) {
+                    log::warn!("Mikrofon-Ausgabe beendet: {e:#}");
+                }
+            })?);
+        }
 
         // Video-Thread
         let video = {
@@ -194,8 +331,8 @@ impl Server {
                 dev, ctx, bgra, conv, encoder,
                 mon_index: mon.index, mon_size: (mon.width(), mon.height()),
                 fps, parity: self.cfg.parity_pct,
-                crypto: crypto.clone(), sock: self.udp.try_clone()?, addr: client_addr.clone(),
-                stop: stop.clone(), want_idr: want_idr.clone(), tx: tx.clone(),
+                crypto: crypto.clone(), sock: self.udp.try_clone()?, usess: usess.clone(),
+                stop: stop.clone(), tx: tx.clone(),
             };
             let mon = gfx::enumerate_monitors()?.swap_remove(mon.index as usize);
             std::thread::Builder::new().name("video".into()).spawn(move || {
@@ -235,7 +372,7 @@ impl Server {
                 }
                 Ok(ClientMsg::RequestIdr) => {
                     last_msg = Instant::now();
-                    want_idr.store(true, Ordering::SeqCst);
+                    usess.want_idr.store(true, Ordering::SeqCst);
                 }
                 Ok(ClientMsg::Ping(t)) => {
                     last_msg = Instant::now();
@@ -255,7 +392,9 @@ impl Server {
         stop.store(true, Ordering::SeqCst);
         tx.lock().unwrap().shutdown();
         let _ = video.join();
-        let _ = udp_rx.join();
+        for t in audio_threads {
+            let _ = t.join();
+        }
         injector.release_all();
         drop(banner);
         drop(guard);
@@ -276,9 +415,8 @@ struct VideoCtx {
     parity: u8,
     crypto: Arc<MediaCrypto>,
     sock: UdpSocket,
-    addr: Arc<Mutex<Option<SocketAddr>>>,
+    usess: Arc<UdpSession>,
     stop: Arc<AtomicBool>,
-    want_idr: Arc<AtomicBool>,
     tx: Arc<Mutex<SecureSender>>,
 }
 unsafe impl Send for VideoCtx {}
@@ -346,9 +484,9 @@ fn video_loop(mut v: VideoCtx, mon: gfx::Monitor) -> Result<()> {
             have_any = true;
         }
 
-        let force = v.want_idr.load(Ordering::SeqCst);
+        let force = v.usess.want_idr.load(Ordering::SeqCst);
         let now = Instant::now();
-        let client = *v.addr.lock().unwrap();
+        let client = *v.usess.addr.lock().unwrap();
         let Some(client) = client else {
             continue; // noch kein Client-UDP-Hello → nichts senden
         };
@@ -356,7 +494,7 @@ fn video_loop(mut v: VideoCtx, mon: gfx::Monitor) -> Result<()> {
             continue;
         }
         if force {
-            v.want_idr.store(false, Ordering::SeqCst);
+            v.usess.want_idr.store(false, Ordering::SeqCst);
             if !dirty {
                 captured_at = now; // statisches Bild neu senden
             }

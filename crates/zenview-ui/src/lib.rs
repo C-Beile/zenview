@@ -26,10 +26,15 @@ pub trait Backend: Send + Sync + 'static {
     fn host_port(&self) -> u16;
     /// Öffnet ein Stream-Fenster zum gekoppelten Host `host_name`.
     /// `monitor` = Host-Monitor (Index); None = gespeicherte Einstellung.
-    fn connect(&self, host_name: &str, monitor: Option<u8>) -> Result<(), String>;
+    /// `all` = zusätzlich alle weiteren Monitore des Hosts in eigenen Fenstern öffnen.
+    fn connect(&self, host_name: &str, monitor: Option<u8>, all: bool) -> Result<(), String>;
     /// Bildschirme dieses PCs (nur wenn er hosten kann): [{index,name,width,height,hz,primary}]
     fn host_monitors(&self) -> Vec<Value> {
         Vec::new()
+    }
+    /// Ton-Übersicht für die Oberfläche: {"outputs":[Namen],"cable":Name|null}.
+    fn audio_info(&self) -> Value {
+        Value::Null
     }
     /// Beendet die ganze Anwendung.
     fn quit(&self);
@@ -150,6 +155,7 @@ struct Body {
     allow: bool,
     ttl_s: Option<u64>,
     monitor: Option<u8>,
+    all: bool,
 }
 
 impl Ui {
@@ -314,13 +320,18 @@ impl Ui {
                 let removed = self.client.lock().unwrap().remove_peer(&b.name).map_err(e)?;
                 if removed {
                     zenview_proto::monitors::forget(&b.name);
+                    zenview_proto::monitors::forget_recent(&b.name);
                     Ok(json!({}))
                 } else {
                     Err("Host nicht gefunden".into())
                 }
             }
             (true, "/api/client/connect") => {
-                self.backend.connect(&b.name, b.monitor)?;
+                if self.client.lock().unwrap().find_by_name(&b.name).is_none() {
+                    return Err("Host nicht gefunden".into());
+                }
+                self.backend.connect(&b.name, b.monitor, b.all)?;
+                zenview_proto::monitors::remember(&b.name, b.monitor, b.all);
                 Ok(json!({}))
             }
             (true, "/api/reach/lookup") => {
@@ -347,14 +358,17 @@ impl Ui {
     fn state(&self) -> Value {
         let snap = self.access.snapshot();
         let client = self.client.lock().unwrap();
-        let hosts: Vec<Value> = client
+        let recent = zenview_proto::monitors::recent_all();
+        let mut hosts: Vec<Value> = client
             .peers()
             .iter()
             .map(|p| {
                 let mons = zenview_proto::monitors::load(&p.name);
-                json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix, "monitors": mons })
+                json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix, "monitors": mons, "recent": recent.get(&p.name) })
             })
             .collect();
+        // Zuletzt benutzter Host zuerst
+        hosts.sort_by_key(|h| std::cmp::Reverse(h["recent"]["at_unix"].as_u64().unwrap_or(0)));
         let cs = ClientSettings::load().unwrap_or_default();
         let hs = HostSettings::load().unwrap_or_default();
         json!({
@@ -367,6 +381,7 @@ impl Ui {
             "host_error": self.backend.host_error(),
             "host": snap,
             "host_monitors": self.backend.host_monitors(),
+            "audio": self.backend.audio_info(),
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),
             "host_settings": entries(hs.entries()),

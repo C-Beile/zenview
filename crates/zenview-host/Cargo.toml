@@ -8,6 +8,7 @@ edition.workspace = true
 anyhow = "1.0.105"
 env_logger = "0.11.13"
 zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
+zenview-audio = { version = "0.1.0", path = "../zenview-audio" }
 hex = "0.4.3"
 log = "0.4.35"
 socket2 = { version = "0.6.7", features = ["all"] }

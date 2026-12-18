@@ -337,8 +337,8 @@ mod access_tests {
         assert!(pair(&ac, "Anna", &peer(2, "Handy")));
         let a1 = ac.authorize_session(&[1; 32]).unwrap();
         let a2 = ac.authorize_session(&[2; 32]).unwrap();
-        let g1 = ac.begin_session(&a1).unwrap();
-        let err = ac.begin_session(&a2).err().unwrap();
+        let g1 = ac.begin_session(&a1, 0).unwrap();
+        let err = ac.begin_session(&a2, 0).err().unwrap();
         assert!(err.contains("Anna") && err.contains("Laptop"), "{err}");
         assert_eq!(ac.snapshot().session.unwrap().device, "Laptop");
         // Sperren des verbundenen Geräts beendet die Sitzung (Flag wird gesetzt).
@@ -347,7 +347,7 @@ mod access_tests {
         assert!(g1.kicked.load(std::sync::atomic::Ordering::SeqCst));
         drop(g1);
         assert!(ac.snapshot().session.is_none());
-        assert!(ac.begin_session(&a2).is_ok());
+        assert!(ac.begin_session(&a2, 0).is_ok());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -356,11 +356,11 @@ mod access_tests {
         let (ac, dir) = controller("replace", ApprovalMode::Auto, 500);
         assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
         let a1 = ac.authorize_session(&[1; 32]).unwrap();
-        let g1 = ac.begin_session(&a1).unwrap();
+        let g1 = ac.begin_session(&a1, 0).unwrap();
         let ac2 = ac.clone();
         let a1b = a1.clone();
         // Die neue Sitzung wartet, bis die alte (nach dem Kick) freigegeben wird.
-        let t = std::thread::spawn(move || ac2.begin_session(&a1b).map(|g| drop(g)));
+        let t = std::thread::spawn(move || ac2.begin_session(&a1b, 0).map(|g| drop(g)));
         for _ in 0..50 {
             if g1.kicked.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
@@ -370,6 +370,30 @@ mod access_tests {
         assert!(g1.kicked.load(std::sync::atomic::Ordering::SeqCst), "alte Sitzung muss beendet werden");
         drop(g1);
         assert!(t.join().unwrap().is_ok(), "neue Sitzung desselben Geräts muss starten");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn one_device_can_open_one_window_per_monitor() {
+        let (ac, dir) = controller("windows", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        assert!(pair(&ac, "Anna", &peer(2, "Handy")));
+        let a1 = ac.authorize_session(&[1; 32]).unwrap();
+        let a2 = ac.authorize_session(&[2; 32]).unwrap();
+        let g0 = ac.begin_session(&a1, 0).unwrap();
+        let g1 = ac.begin_session(&a1, 1).expect("zweiter Monitor desselben Geräts");
+        assert_eq!(ac.snapshot().session.unwrap().windows, 2);
+        assert!(!g0.kicked.load(std::sync::atomic::Ordering::SeqCst), "anderer Monitor wird nicht verdrängt");
+        // Fremdes Gerät bleibt draußen, solange irgendein Fenster offen ist.
+        assert!(ac.begin_session(&a2, 0).is_err());
+        drop(g0);
+        assert_eq!(ac.snapshot().session.unwrap().windows, 1);
+        assert!(ac.begin_session(&a2, 0).is_err(), "noch ein Fenster offen");
+        // Sperren des Geräts beendet alle Fenster.
+        ac.set_device_blocked(&hex::encode([1u8; 32]), true).unwrap();
+        assert!(g1.kicked.load(std::sync::atomic::Ordering::SeqCst));
+        drop(g1);
+        assert!(ac.snapshot().session.is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

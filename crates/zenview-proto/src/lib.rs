@@ -4,6 +4,7 @@
 //! Dieser Crate enthält keinen Windows-Code und wird in CI auf Linux getestet.
 
 pub mod access;
+pub mod audio;
 pub mod clientnet;
 pub mod control;
 pub mod cursor;
@@ -22,7 +23,7 @@ pub mod video;
 pub use error::{Error, Result};
 
 /// Protokollversion. Wird im Verbindungs-Preamble geprüft.
-pub const PROTOCOL_VERSION: u8 = 1;
+pub const PROTOCOL_VERSION: u8 = 2;
 /// Standard-Port (TCP für Steuerung, UDP für Medien).
 pub const DEFAULT_PORT: u16 = 47990;
 
