@@ -7,6 +7,7 @@
 - **Akzentfarbe frei wählbar** (Optionen → Aussehen): fertige Farben oder eine beliebige eigene. Die dunklen Flächen nehmen den Farbton an, zu dunkle/zu helle Farben werden automatisch lesbar gemacht. Gilt für die Oberfläche, das Stream-Dashboard, die Start-Animation und die Host-Leiste (Stream-Fenster übernehmen sie beim nächsten Öffnen).
 - **Tab „Hosten“ aufgeräumt:** Oben eine Schnellleiste, die beim Scrollen sichtbar bleibt: **＋ Einladung erstellen**, **Einladung kopieren**, **Freunde & Geräte**. Einladung und Freunde & Geräte stehen jetzt direkt unter dem Status, nicht mehr weit unten. Den „Kopieren“-Knopf bei der Zenview-Netz-Adresse gibt es nicht mehr (die Adresse steht in der Einladung).
 - Neu: Hilfeartikel zu Farbe und Einladung.
+- Der Hinweis im Stream-Dashboard „Treiber ist am Host nicht eingerichtet“ nennt jetzt den richtigen Ort: **am Host unter Optionen → Virtuelle Monitore → „Jetzt einrichten“** (vorher stand dort noch „unter Hosten“).
 
 **Getestet**
 - Farbrechnung in Rust und Web-Oberfläche liefert dieselben Werte (Test), Oberfläche im Browser mit Screenshots geprüft (Farbwechsel, Schnellleiste).

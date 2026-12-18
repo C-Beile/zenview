@@ -27,7 +27,7 @@ pub fn offered(setting: &str) -> Result<(), String> {
     }
     match zenview_vdd::status() {
         zenview_vdd::Status::Ready => Ok(()),
-        zenview_vdd::Status::NotInstalled { .. } => Err("Virtuelle Monitore: Treiber ist am Host nicht eingerichtet (einmalig, in Zenview unter Hosten)".into()),
+        zenview_vdd::Status::NotInstalled { .. } => Err("Virtuelle Monitore: Treiber ist am Host nicht eingerichtet (einmalig einrichten: am Host in Zenview unter Optionen → Virtuelle Monitore → „Jetzt einrichten“)".into()),
         zenview_vdd::Status::NotResponding => Err("Virtuelle Monitore: Treiber antwortet nicht".into()),
         zenview_vdd::Status::Unsupported => Err("Virtuelle Monitore gibt es nur unter Windows".into()),
     }
