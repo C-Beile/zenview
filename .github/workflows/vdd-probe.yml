@@ -1,0 +1,39 @@
+# Entwickler-Probe: Treiber für virtuelle Monitore (Virtual-Display-Driver, MIT) herunterladen, prüfen und auflisten.
+# Läuft nur auf dem Branch "vdd-probe" und beeinflusst keine Releases.
+name: vdd-probe
+on:
+  push:
+    branches: [vdd-probe]
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assets der letzten Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo VirtualDrivers/Virtual-Display-Driver --limit 8
+          $tag = (gh release list --repo VirtualDrivers/Virtual-Display-Driver --limit 1 --json tagName --jq '.[0].tagName')
+          Write-Host "Neuester Tag: $tag"
+          gh release view $tag --repo VirtualDrivers/Virtual-Display-Driver --json assets --jq '.assets[] | [.name, .size, .digest] | @tsv'
+          New-Item -ItemType Directory -Force vdd | Out-Null
+          gh release download $tag --repo VirtualDrivers/Virtual-Display-Driver --pattern '*Driver.Only*x64*' --dir vdd
+          Get-ChildItem vdd | Format-Table Name, Length
+          foreach ($f in Get-ChildItem vdd -Filter *.zip) {
+            Write-Host ("SHA256 " + $f.Name + " = " + (Get-FileHash $f.FullName -Algorithm SHA256).Hash)
+            Expand-Archive $f.FullName -DestinationPath vdd/x -Force
+          }
+          Get-ChildItem vdd/x -Recurse | Format-Table FullName, Length
+      - name: Signaturen und INF
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem vdd/x -Recurse -Include *.dll,*.cat,*.sys,*.exe) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            Write-Host ("{0}: {1} | {2} | {3}" -f $f.Name, $s.Status, $s.SignerCertificate.Subject, $s.SignerCertificate.Issuer)
+          }
+          foreach ($i in Get-ChildItem vdd/x -Recurse -Filter *.inf) { Write-Host "=== $($i.FullName)"; Get-Content $i.FullName | Select-Object -First 60 }
+          foreach ($i in Get-ChildItem vdd/x -Recurse -Filter *.xml) { Write-Host "=== $($i.FullName)"; Get-Content $i.FullName | Select-Object -First 40 }
+          Get-ChildItem Cert:\LocalMachine\TrustedPublisher | Select-Object -First 5 | Format-Table Subject
+          Write-Host ("Windows: " + [System.Environment]::OSVersion.VersionString)

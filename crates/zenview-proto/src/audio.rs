@@ -215,14 +215,22 @@ impl Converter {
     }
 }
 
+/// Lautstärke bei „100 %“ relativ zum unveränderten Host-Ton. Der Host-Ton ist meist sehr laut
+/// abgemischt; 100 % in Zenview entspricht deshalb bewusst nur ca. 35 % (−9 dB) des Originals.
+pub const MASTER_GAIN: f32 = 0.35;
+
+/// Verstärkung für eine Prozentangabe (0..=100): quadratische Kurve (wirkt linear „laut“)
+/// mal [`MASTER_GAIN`].
+pub fn volume_gain(percent: u8) -> f32 {
+    let p = percent.min(100) as f32 / 100.0;
+    p * p * MASTER_GAIN
+}
+
 /// Lautstärke anwenden (0..=100 %), in place.
 pub fn apply_volume(samples: &mut [i16], percent: u8) {
-    if percent >= 100 {
-        return;
-    }
-    let g = (percent as i32 * 256) / 100;
+    let g = (volume_gain(percent) * 65536.0) as i64;
     for s in samples {
-        *s = ((*s as i32 * g) >> 8) as i16;
+        *s = ((*s as i64 * g) >> 16) as i16;
     }
 }
 
@@ -363,10 +371,22 @@ mod tests {
     #[test]
     fn volume_scales() {
         let mut v = vec![10000i16, -10000];
+        apply_volume(&mut v, 100);
+        assert!((v[0] as i32 - 3500).abs() <= 2 && (v[1] as i32 + 3500).abs() <= 2, "{v:?}");
+        let mut v = vec![10000i16, -10000];
         apply_volume(&mut v, 50);
-        assert_eq!(v, vec![5000, -5000]);
+        assert!((v[0] as i32 - 875).abs() <= 2, "{v:?}");
         let mut v = vec![10000i16];
         apply_volume(&mut v, 0);
         assert_eq!(v, vec![0]);
+        // monoton und nie lauter als das Original
+        let mut last = 0.0;
+        for p in 0..=100u8 {
+            let g = volume_gain(p);
+            assert!(g >= last && g <= 0.35 + 1e-6);
+            last = g;
+        }
+        // Werte über 100 werden begrenzt
+        assert_eq!(volume_gain(200), volume_gain(100));
     }
 }
