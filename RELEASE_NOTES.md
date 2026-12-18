@@ -1,4 +1,7 @@
-## Zenview – erste Testversion (Etappe 1 + Oberfläche)
+## Zenview v0.1.1 – Testversion (Etappe 1 + Oberfläche + Internet-Zugang)
+
+**Neu in v0.1.1:** Tab „Hosten“ hat jetzt „Internet-Zugang“: Zenview versucht den Port automatisch im Router freizugeben (UPnP), erkennt CGNAT/DS-Lite (dann hilft nur Tailscale), erkennt Tailscale und zeigt für jede Situation die richtige Adresse für den Freund an. **Ungetestet an echten Routern.**
+
 
 **Das ist eine frühe Testversion. Die Bildübertragung wurde noch nie auf echter Hardware ausgeführt.**
 Capture, NVENC-Encoding, Decoder, Rendering, Maus/Tastatur-Eingabe, Gamepad und das Host-Banner sind nur

@@ -24,7 +24,8 @@ Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Admi
 | Gamepad (Client liest, Host speist per ViGEm ein) | implementiert, **ungetestet**, braucht ViGEmBus-Treiber am Host (siehe unten) |
 | Banner am Host während der Verbindung mit „Trennen“ | implementiert, **ungetestet** |
 | Latenz-/FPS-/Bitraten-Anzeige | in der Fenstertitelzeile (Host / Netz≈RTT÷2 / Client getrennt) |
-| Ton, Mikrofon, Webcam, mehrere Monitore/Fenster, Internet-NAT-Traversal, LAN-Suche | **noch nicht vorhanden** (Etappen 2–6) |
+| Internet-Zugang: automatische Router-Freigabe (UPnP), CGNAT-/Tailscale-Erkennung, passende Adresse für Freunde | implementiert, Berechnung getestet, **an echten Routern ungetestet**; hinter CGNAT hilft nur ein VPN (Tailscale) |
+| Ton, Mikrofon, Webcam, mehrere Monitore/Fenster, echtes NAT-Traversal (Hole-Punching), LAN-Suche | **noch nicht vorhanden** (Etappen 2–6) |
 
 Bekannte Einschränkungen: nur H.264; nur IPv4-Host-Bind; Steuerkanal per TCP
 (Internet-Betrieb nur über Portweiterleitung oder VPN wie Tailscale); eine Sitzung gleichzeitig; Auflösungswechsel am Host

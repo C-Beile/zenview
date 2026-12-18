@@ -62,6 +62,7 @@ struct AppBackend {
     port: u16,
     host: bool,
     quit_tx: Sender<()>,
+    reach: Option<Arc<zenview_ui::reach::Reach>>,
 }
 
 impl zenview_ui::Backend for AppBackend {
@@ -86,6 +87,9 @@ impl zenview_ui::Backend for AppBackend {
             let _ = host_name;
             Err("Streamen ist nur unter Windows möglich (hier läuft nur die Oberfläche zum Testen).".into())
         }
+    }
+    fn reach(&self) -> Option<Arc<zenview_ui::reach::Reach>> {
+        self.reach.clone()
     }
     fn quit(&self) {
         let _ = self.quit_tx.send(());
@@ -172,7 +176,14 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
 
     let (quit_tx, quit_rx) = channel::<()>();
     let host_ok = cfg!(windows);
-    let backend = Arc::new(AppBackend { port: hs.port, host: host_ok, quit_tx });
+    // Internet-Erreichbarkeit: Router-Freigabe per UPnP (im Hintergrund, bricht nichts, wenn es nicht geht)
+    let reach = host_ok.then(|| zenview_ui::reach::Reach::new(hs.port));
+    if let Some(r) = &reach {
+        if hs.upnp {
+            r.start();
+        }
+    }
+    let backend = Arc::new(AppBackend { port: hs.port, host: host_ok, quit_tx, reach: reach.clone() });
     let running = zenview_ui::start(access.clone(), Store::load_or_create("client")?, backend, ui_port).map_err(|e| anyhow::anyhow!(e))?;
 
     std::fs::write(ui_json(), serde_json::to_vec(&UiInfo { port: running.port, token: running.token.clone(), pid: std::process::id() })?)?;
@@ -207,6 +218,9 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
     }
 
     let _ = quit_rx.recv();
+    if let Some(r) = &reach {
+        r.shutdown();
+    }
     let _ = std::fs::remove_file(ui_json());
     log::info!("Zenview beendet.");
     Ok(())

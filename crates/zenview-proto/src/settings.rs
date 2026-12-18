@@ -141,11 +141,13 @@ pub struct HostSettings {
     pub allow_gamepad: bool,
     /// Neue Geräte (beim Koppeln) und Verbindungen von Freunden mit „jedes Mal fragen“ müssen am Host bestätigt werden.
     pub confirm_new_devices: bool,
+    /// Port im Router automatisch per UPnP freigeben (für Verbindungen aus dem Internet).
+    pub upnp: bool,
 }
 
 impl Default for HostSettings {
     fn default() -> Self {
-        HostSettings { hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true }
+        HostSettings { hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true }
     }
 }
 
@@ -179,6 +181,7 @@ impl HostSettings {
             "allow_input" => self.allow_input = parse_bool(v)?,
             "allow_gamepad" => self.allow_gamepad = parse_bool(v)?,
             "confirm_new_devices" => self.confirm_new_devices = parse_bool(v)?,
+            "upnp" => self.upnp = parse_bool(v)?,
             _ => return Err(Error::Config(format!("unbekannte Einstellung '{key}'"))),
         }
         Ok(())
@@ -194,6 +197,7 @@ impl HostSettings {
             Entry { key: "fec_percent", value: self.fec_percent.to_string(), help: "Fehlerkorrektur in % (0..50); mehr = robuster bei Paketverlust, kostet Bandbreite" },
             Entry { key: "allow_input", value: b(self.allow_input), help: "Tastatur/Maus vom Client zulassen (aus = nur zuschauen)" },
             Entry { key: "allow_gamepad", value: b(self.allow_gamepad), help: "Gamepad vom Client zulassen" },
+            Entry { key: "upnp", value: b(self.upnp), help: "Port beim Start automatisch im Router freigeben (UPnP), damit Freunde aus dem Internet verbinden können; wirkt nach Neustart" },
             Entry { key: "confirm_new_devices", value: b(self.confirm_new_devices), help: "neue Geräte am Host bestätigen (empfohlen). Aus = jede Einladung mit richtiger PIN wird sofort zugelassen" },
         ]
     }

@@ -15,6 +15,8 @@ use zenview_proto::clientnet;
 use zenview_proto::settings::{ClientSettings, Entry, HostSettings};
 use zenview_proto::store::Store;
 
+pub mod reach;
+
 const INDEX_HTML: &str = include_str!("../web/index.html");
 
 /// Was die Oberfläche von der umgebenden Anwendung braucht.
@@ -26,6 +28,10 @@ pub trait Backend: Send + Sync + 'static {
     fn connect(&self, host_name: &str) -> Result<(), String>;
     /// Beendet die ganze Anwendung.
     fn quit(&self);
+    /// Erreichbarkeit aus dem Internet (UPnP/CGNAT/Tailscale), falls die Anwendung sie ermittelt.
+    fn reach(&self) -> Option<Arc<reach::Reach>> {
+        None
+    }
     fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
     }
@@ -298,6 +304,15 @@ impl Ui {
                 self.backend.connect(&b.name)?;
                 Ok(json!({}))
             }
+            (true, "/api/reach/lookup") => {
+                let r = self.backend.reach().ok_or("nicht verfügbar")?;
+                Ok(json!({ "ip": r.lookup_public_ip()? }))
+            }
+            (true, "/api/reach/retry") => {
+                let r = self.backend.reach().ok_or("nicht verfügbar")?;
+                std::thread::spawn(move || r.start_once());
+                Ok(json!({}))
+            }
             (true, "/api/quit") => {
                 let be = self.backend.clone();
                 std::thread::spawn(move || {
@@ -325,6 +340,7 @@ impl Ui {
             "host_available": self.backend.host_available(),
             "host_port": self.backend.host_port(),
             "addresses": local_addresses(),
+            "reach": self.backend.reach().map(|r| r.snapshot()),
             "host": snap,
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),
