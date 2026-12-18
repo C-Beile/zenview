@@ -9,6 +9,8 @@ Zenview enthält **keinen** Code aus Sunshine, Moonlight, Apollo oder Parsec (GP
 | `winit`, `gilrs`, `socket2`, `libloading`, `vigem-client` | MIT/Apache-2.0 | Fenster, Gamepad, Sockets, DLL-Laden, ViGEm-Anbindung |
 | `snow`, `spake2`, `chacha20poly1305`, `blake2`, `reed-solomon-erasure`, `postcard`, `serde` | MIT/Apache-2.0 | Protokoll, Krypto, FEC |
 
+Die virtuelle Kamera (`crates/zenview-vcam`) ist eine **eigene Rust-Implementierung**; als Referenz für den Ablauf (Aktivierung → Quelle → Stream, nötige Attribute) wurde das öffentliche Microsoft-Beispiel „VirtualCamera“ (Windows-Camera, MIT-Lizenz) gelesen, es wurde **kein Code übernommen**.
+
 Zur Laufzeit optional (vom Nutzer installiert, nicht mitgeliefert): ViGEmBus (BSD-3-Clause) für virtuelle Gamepads.
 Vollständige Lizenzliste: `cargo install cargo-license && cargo license`.
 

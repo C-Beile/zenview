@@ -27,6 +27,15 @@ jobs:
         run: cargo test -p zenview-client -p zenview-audio -- --nocapture
       - name: Windows-Tests Kamera (JPEG, Austauschdatei, virtuelle Kamera-Quelle)
         run: cargo test -p zenview-cam -p zenview-vcam -- --nocapture --test-threads=1
+      - name: "Experimentell: virtuelle Kamera auf dem Runner (einrichten, anlegen, öffnen, Bilder lesen)"
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Copy-Item target/release/zenview_vcam.dll target/release/zenview-vcam.dll
+          & target/release/zenview.exe vcam-install
+          Write-Host "vcam-install Exitcode: $LASTEXITCODE"
+          Get-Service FrameServer -ErrorAction SilentlyContinue | Format-List Name, Status, StartType
+          cargo test -p zenview-cam --test vcam_e2e -- --ignored --nocapture
       - name: Prüfung - keine Admin-Anforderung, keine Laufzeit-DLLs
         shell: pwsh
         run: |

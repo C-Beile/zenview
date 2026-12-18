@@ -30,7 +30,8 @@ Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Admi
 | **Dashboard im Stream** (Statuskapsel oben im Fenster, klappt zum Panel auf: Bild/Latenz, Ton, Mikro, Steuern/Zuschauen, Monitore, Vollbild, Trennen) | implementiert, Layout-Logik getestet (Windows-CI); **Aussehen ungetestet** |
 | **Ton Host → Client** (WASAPI-Mitschnitt, 48 kHz Stereo, Jitter-Buffer) | implementiert; Format-Wandlung/Puffer **Unit-getestet**; echtes Audio **ungetestet auf Hardware** |
 | **Mikrofon Client → Host** (standardmäßig aus, jederzeit abschaltbar; Ausgabe auf ein virtuelles Audiokabel am Host) | implementiert, **ungetestet**; braucht am Host ein virtuelles Audiokabel (z. B. VB-CABLE, **nicht** mitgeliefert) |
-| Webcam, virtuelle Monitore, LAN-Suche | **noch nicht vorhanden** (brauchen Treiber bzw. Windows-11-Funktionen; werden erst gebaut, wenn sie sicher testbar sind) |
+| **Webcam Client → Host** als virtuelle Kamera „Zenview Kamera“ (standardmäßig aus, `Strg+Alt+V`, Kamera-LED geht beim Ausschalten sofort aus) | **experimentell, nur Windows 11**: Aufnahme, JPEG, Übertragung, Zusammensetzen, Austauschdatei und die Kamera-DLL sind **getestet** (Windows-CI, ohne echte Kamera); dass Windows die Kamera wirklich anlegt und Discord/Teams/OBS sie sehen, ist **ungetestet** (braucht eine einmalige, optionale Administrator-Einrichtung, siehe unten) |
+| Virtuelle Monitore (Treiber), LAN-Suche | **noch nicht vorhanden** (virtuelle Monitore brauchen einen Treiber; wird erst gebaut, wenn er sicher testbar ist) |
 
 Bekannte Einschränkungen: nur H.264; nur IPv4-Host-Bind; Steuerkanal per TCP
 (Internet-Betrieb nur über Portweiterleitung oder VPN wie Tailscale); ein Gerät gleichzeitig (mit mehreren Fenstern); Ton/Mikrofon nur im Hauptfenster (dem ersten); NVENC-Sitzungslimit der Grafikkarte begrenzt die Zahl gleichzeitiger Fenster; Auflösungswechsel am Host
@@ -105,6 +106,15 @@ Beide Seiten brauchen nur `zenview.exe` aus der ZIP (CI-Artefakt `Zenview-portab
 
 Konsolenvarianten (ohne Oberfläche): `zenview-host.exe --pair <Freund>`, `zenview-client.exe pair <IP> <PIN>`, `zenview-client.exe connect "<Host>"`.
 
+## Webcam → virtuelle Kamera (experimentell, Windows 11)
+
+Der Gast schickt seine Webcam (JPEG, 540p, ≤ 20 fps, verschlüsselt wie alles andere); der Host zeigt sie als normale Kamera **„Zenview Kamera“** – in Discord, Teams, OBS usw. auswählbar, **solange eine Verbindung besteht** (danach verschwindet sie wieder). Ohne Bild zeigt sie „Kein Signal“.
+
+- **Am Host einmalig einrichten (optional):** *Hosten → Kamera der Gäste → „Kamera einrichten“*. Das startet `zenview.exe vcam-install` mit **Administratorrechten (Windows-Abfrage)**. Es kopiert `zenview-vcam.dll` nach `C:\Program Files\Zenview`, legt `C:\ProgramData\Zenview` an (für die Bild-Austauschdatei) und trägt die COM-Klasse in `HKLM\Software\Classes\CLSID\{C5D0F2A1-6B3E-4A7D-8C19-2E4F6A8B0D13}` ein – sonst nichts, **kein Treiber**. Rückgängig: dieselbe Karte → „Einrichtung entfernen“ (oder `zenview.exe vcam-uninstall` als Administrator). **Zenview selbst läuft weiterhin komplett ohne Admin**; ohne diese Einrichtung gibt es nur keine Kamera.
+- **Warum Windows 11?** Virtuelle Kameras ohne eigenen Treiber gibt es erst seit Windows 11 (`MFCreateVirtualCamera`). Auf Windows 10 am Host bleibt die Kamerakachel des Gastes grau („Host nicht bereit“); alles andere funktioniert wie sonst.
+- **Datenschutz:** Die Kamera des Gastes ist aus, bis er sie einschaltet; das Ausschalten gibt das Gerät sofort frei. Der Host kann Kameras mit `allow_camera = aus` generell ablehnen. Das Bild liegt nur in der Austauschdatei `vcam.frame` (RAM-nah, wird nicht gespeichert, keine Aufnahmen).
+- **Bekannte Grenzen:** festes Ausgabeformat 1280×720 NV12 (mit schwarzen Balken); nur eine Kamera gleichzeitig (zwei Gäste → das letzte Bild gewinnt); manche Programme zeigen eine virtuelle Kamera erst nach einem Neustart des Programms; Zustandsmeldungen der Kamera stehen im `zenview.log`.
+
 ## Sicherheit
 
 - Koppeln: SPAKE2 mit PIN; die PIN gehört zu genau einer Einladung für genau einen Freund, gilt einmalig, läuft ab, 3 Versuche.
@@ -116,7 +126,7 @@ Konsolenvarianten (ohne Oberfläche): `zenview-host.exe --pair <Freund>`, `zenvi
   anderen PC oder Benutzer, ist sie unbrauchbar. **Grenze:** Schadsoftware, die als dein Benutzer läuft, kann DPAPI ebenfalls nutzen.
 - Oberfläche: lauscht nur auf `127.0.0.1`, mit zufälligem Token, Prüfung des Host-Headers (DNS-Rebinding), ohne CORS.
   Das Token steht in `zenview-data\ui.json` (nur für dein Benutzerkonto lesbar, sofern der Ordner nicht freigegeben ist).
-- Während einer Verbindung zeigt der Host immer ein Banner mit „Trennen“. Das Mikrofon des Gastes ist standardmäßig aus und im Stream-Dashboard jederzeit abschaltbar; Webcam kommt später.
+- Während einer Verbindung zeigt der Host immer ein Banner mit „Trennen“. Das Mikrofon des Gastes ist standardmäßig aus und im Stream-Dashboard jederzeit abschaltbar; Die Webcam des Gastes ist standardmäßig aus; sie wird nur gesendet, wenn der Gast sie im Dashboard einschaltet, und nur, wenn der Host die Kamera erlaubt (Einstellung `allow_camera`).
 - Nicht geprüft: kein externes Sicherheits-Audit, kein Schutz vor Schadsoftware auf Host oder Client.
 
 ## Lizenz
