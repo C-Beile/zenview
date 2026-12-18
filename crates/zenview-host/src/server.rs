@@ -155,7 +155,7 @@ impl Server {
         log::info!("Schritt: Welcome senden ({w}x{h} @ {fps} fps, {bitrate} kbit/s)");
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
 
-        let banner = Banner::show(format!("Zenview: „{peer_name}“ ist mit diesem PC verbunden"));
+        let banner = Banner::show(peer_name.clone());
         let mut injector = Injector::new(mon.rect, st.allow_input && auth.allow_input, st.allow_gamepad && auth.allow_gamepad);
         let crypto = Arc::new(MediaCrypto::new(&MediaKeys::derive(&est.handshake_hash), Role::Host));
 
@@ -208,7 +208,18 @@ impl Server {
         // Steuerschleife
         rx.set_read_timeout(Some(Duration::from_millis(500)))?;
         let mut last_msg = Instant::now();
+        let mut was_blocked = false;
         let result: Result<()> = loop {
+            // „Eingaben sperren“ in der Leiste: gedrückte Tasten/Tasten sofort loslassen, danach alles ignorieren.
+            let blocked = banner.input_blocked();
+            if blocked != was_blocked {
+                was_blocked = blocked;
+                if blocked {
+                    injector.release_all();
+                }
+                injector.set_blocked(blocked);
+                log::info!("Eingaben des Gastes {}", if blocked { "gesperrt (Host)" } else { "wieder freigegeben" });
+            }
             if guard.kicked.load(Ordering::SeqCst) || banner.disconnect_requested.load(Ordering::SeqCst) {
                 let _ = tx.lock().unwrap().send(&HostMsg::Bye("Vom Host getrennt".into()));
                 break Ok(());

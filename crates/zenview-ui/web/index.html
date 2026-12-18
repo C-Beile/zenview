@@ -5,78 +5,126 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zenview</title>
 <style>
-:root{--bg:#0e1116;--panel:#161b22;--panel2:#1c232c;--line:#2a323d;--txt:#e6edf3;--mute:#8b98a8;--acc:#4cc2a5;--acc2:#2f9e86;--warn:#e3b341;--bad:#f0616d;--ok:#3fb950;--r:12px}
+:root{--bg:#151232;--bg2:#1b1740;--panel:#231e4f;--panel2:#2c2762;--ink:#0a0818;--txt:#f4f1ff;--mute:#a9a3d6;
+  --violet:#8b5cf6;--pink:#ff5fa2;--mint:#2de2b0;--yellow:#ffd23f;--blue:#4cc9f0;--orange:#ff9e4a;
+  --acc:var(--mint);--ok:#43e08a;--warn:#ffd23f;--bad:#ff5a74;--r:18px;--sh:0 5px 0 var(--ink)}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+html,body{margin:0;height:100%;color:var(--txt);font:14.5px/1.45 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+body{background:radial-gradient(circle at 12% -10%,#3a2a8a 0,transparent 45%),radial-gradient(circle at 100% 110%,#6b1f5f 0,transparent 40%),var(--bg);background-attachment:fixed}
 button,input,select{font:inherit;color:inherit}
-header{display:flex;align-items:center;gap:18px;padding:0 20px;height:54px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-.logo{font-weight:700;font-size:18px;letter-spacing:.3px}.logo b{color:var(--acc)}
-nav{display:flex;gap:4px;flex:1}
-nav button{background:none;border:0;padding:8px 14px;border-radius:8px;color:var(--mute);cursor:pointer}
-nav button:hover{background:var(--panel2);color:var(--txt)}
-nav button.on{background:var(--panel2);color:var(--acc)}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:6px;vertical-align:middle}
-.dot.on{background:var(--ok);box-shadow:0 0 6px var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
-main{max-width:980px;margin:0 auto;padding:20px}
-section{display:none}section.on{display:block}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:16px}
-.card h2{margin:0 0 4px;font-size:15px}.card h3{margin:14px 0 6px;font-size:13px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+.app{display:flex;min-height:100%}
+aside{width:212px;flex:none;background:linear-gradient(180deg,#1a1640,#120f2c);border-right:3px solid var(--ink);padding:18px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:23px;letter-spacing:.3px;margin:2px 6px 18px}
+.logo svg{width:40px;height:40px;filter:drop-shadow(0 3px 0 var(--ink))}
+.logo b{background:linear-gradient(90deg,var(--mint),var(--blue));-webkit-background-clip:text;background-clip:text;color:transparent}
+nav{display:flex;flex-direction:column;gap:8px}
+nav button{display:flex;align-items:center;gap:10px;background:transparent;border:3px solid transparent;padding:10px 12px;border-radius:14px;color:var(--mute);cursor:pointer;font-weight:700;text-align:left;font-size:15px;transition:.12s}
+nav button .ic{font-size:19px;width:24px;text-align:center}
+nav button:hover{background:var(--panel);color:var(--txt);transform:translateX(2px)}
+nav button.on{background:var(--violet);color:#fff;border-color:var(--ink);box-shadow:var(--sh)}
+#hdrstate{margin-top:auto;font-size:12.5px;color:var(--mute);background:var(--panel);border:2px solid var(--ink);border-radius:12px;padding:8px 10px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mute);margin-right:7px;vertical-align:middle;border:2px solid var(--ink)}
+.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.content{flex:1;min-width:0}
+main{max-width:1000px;margin:0 auto;padding:22px 26px 60px}
+section{display:none}section.on{display:block;animation:pop .18s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card{background:var(--panel);border:3px solid var(--ink);border-radius:var(--r);padding:16px 20px;margin-bottom:20px;box-shadow:var(--sh)}
+.card.hl{background:linear-gradient(135deg,#3b2f86,#5a2b7d)}
+.card h2{margin:0 0 4px;font-size:18px;font-weight:900;letter-spacing:.2px}
+.card h3{margin:16px 0 8px;font-size:12px;color:var(--yellow);font-weight:800;text-transform:uppercase;letter-spacing:1px}
 .sub{color:var(--mute);margin:0 0 12px}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row.sp{justify-content:space-between}
 .grow{flex:1}
-.btn{background:var(--acc);color:#04201a;border:0;border-radius:8px;padding:8px 16px;font-weight:600;cursor:pointer}
-.btn:hover{background:#5fd4b7}.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn.sec{background:var(--panel2);color:var(--txt);border:1px solid var(--line);font-weight:500}.btn.sec:hover{border-color:var(--acc)}
-.btn.bad{background:var(--bad);color:#2a0509}.btn.small{padding:4px 10px;font-size:12.5px}
-input[type=text],input[type=number],select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
-input:focus,select:focus{outline:2px solid var(--acc2);border-color:transparent}
-.pin{font:700 38px/1 ui-monospace,Consolas,monospace;letter-spacing:8px;color:var(--acc);background:var(--bg);border:1px dashed var(--acc2);border-radius:10px;padding:12px 18px;display:inline-block}
-.host{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.host:first-of-type{border-top:0}
-.ava{width:38px;height:38px;border-radius:10px;background:var(--panel2);display:grid;place-items:center;font-weight:700;color:var(--acc)}
+.btn{background:var(--mint);color:#06281f;border:3px solid var(--ink);border-radius:13px;padding:7px 16px;font-weight:800;cursor:pointer;box-shadow:0 4px 0 var(--ink);transition:transform .07s,box-shadow .07s,filter .1s}
+.btn:hover{filter:brightness(1.1)}.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:0 4px 0 var(--ink)}
+.btn.sec{background:var(--panel2);color:var(--txt)}.btn.sec:hover{background:#3a3480}
+.btn.bad{background:var(--bad);color:#fff}.btn.pink{background:var(--pink);color:#2a0618}.btn.yellow{background:var(--yellow);color:#2a2000}
+.btn.small{padding:3px 11px;font-size:12.5px;border-width:2px;box-shadow:0 3px 0 var(--ink)}
+input[type=text],input[type=number],select{background:#14102f;border:3px solid var(--ink);border-radius:12px;padding:8px 11px;min-width:0;color:var(--txt)}
+input:focus,select:focus{outline:3px solid var(--violet);outline-offset:1px}
+.pin{font:900 40px/1 ui-monospace,Consolas,monospace;letter-spacing:9px;color:var(--yellow);background:#14102f;border:3px dashed var(--yellow);border-radius:16px;padding:12px 20px;display:inline-block}
+.host{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.hostcard{background:var(--panel2);border:3px solid var(--ink);border-radius:16px;padding:14px 16px;margin-top:14px;box-shadow:0 4px 0 var(--ink)}
+.ava{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-weight:900;font-size:19px;color:#fff;border:3px solid var(--ink);box-shadow:0 3px 0 var(--ink);flex:none;text-shadow:0 2px 0 rgba(0,0,0,.35)}
 .muted{color:var(--mute)}.small{font-size:12.5px}
-.tog{display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
-.tog input{appearance:none;width:34px;height:20px;border-radius:20px;background:var(--line);position:relative;cursor:pointer;transition:.15s;flex:none}
-.tog input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}
-.tog input:checked{background:var(--acc2)}.tog input:checked::after{left:16px}
-.friend{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:12px;background:var(--panel2)}
-.friend.blocked{opacity:.7;border-color:var(--bad)}
-.dev{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
-.tag{font-size:11.5px;padding:1px 8px;border-radius:20px;background:var(--bg);border:1px solid var(--line);color:var(--mute)}.tag.bad{color:var(--bad);border-color:var(--bad)}.tag.ok{color:var(--ok);border-color:var(--ok)}
-.banner{position:sticky;top:54px;z-index:4;background:#2b2410;border-bottom:1px solid var(--warn);padding:12px 20px}
-.banner .in{max-width:980px;margin:0 auto}
-.banner.sess{background:#10261f;border-color:var(--acc2)}
-#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:80%;z-index:10}
-#toast.show{opacity:1}#toast.err{border-color:var(--bad);color:#ffc8cc}
-.set{display:grid;grid-template-columns:230px 1fr;gap:6px 16px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
-.set:first-of-type{border-top:0}.set code{color:var(--acc);font-size:13px}
+.tog{display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none;font-weight:600}
+.tog input{appearance:none;width:44px;height:26px;border-radius:26px;background:#14102f;border:3px solid var(--ink);position:relative;cursor:pointer;transition:.15s;flex:none}
+.tog input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--mute);transition:.15s}
+.tog input:checked{background:var(--mint)}.tog input:checked::after{left:20px;background:#fff;box-shadow:0 0 0 2px var(--ink)}
+.tog input:disabled{opacity:.45;cursor:not-allowed}
+.friend{border:3px solid var(--ink);border-radius:16px;padding:12px 16px;margin-top:14px;background:var(--panel2);box-shadow:0 4px 0 var(--ink)}
+.friend.blocked{opacity:.75;border-color:var(--bad)}
+.dev{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:2px dashed #3d3780}
+.tag{font-size:11.5px;font-weight:800;padding:1px 9px;border-radius:20px;background:#14102f;border:2px solid var(--ink);color:var(--mute)}.tag.bad{background:var(--bad);color:#fff}.tag.ok{background:var(--ok);color:#052a14}.tag.soon{background:var(--yellow);color:#2a2000}
+.banner{position:sticky;top:0;z-index:4;background:#4a3a0e;border-bottom:3px solid var(--ink);padding:12px 26px}
+.banner .in{max-width:1000px;margin:0 auto}
+.banner.sess{background:linear-gradient(90deg,#0f5a45,#1c4f7a)}
+.live{display:inline-block;background:var(--bad);color:#fff;font-weight:900;font-size:11px;padding:1px 8px;border-radius:20px;border:2px solid var(--ink);margin-right:8px;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(255,90,116,.35)}}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--panel2);border:3px solid var(--ink);box-shadow:var(--sh);padding:10px 18px;border-radius:14px;opacity:0;pointer-events:none;transition:.2s;max-width:80%;z-index:10;font-weight:700}
+#toast.show{opacity:1}#toast.err{background:var(--bad);color:#fff}
+.set{display:grid;grid-template-columns:230px 1fr;gap:4px 16px;align-items:center;padding:9px 0;border-top:2px dashed #3d3780}
+.set:first-of-type{border-top:0}.set code{color:var(--mint);font-size:12px}
 .set .h{grid-column:2;color:var(--mute);font-size:12.5px;margin-top:-2px}
-.empty{color:var(--mute);padding:14px 0;text-align:center}
-ul.plain{margin:6px 0;padding-left:18px}ul.plain li{margin:3px 0}
-kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:12.5px}
-@media(max-width:640px){.set{grid-template-columns:1fr}.set .h{grid-column:1}}
+.empty{color:var(--mute);padding:16px 0;text-align:center}
+ul.plain{margin:6px 0;padding-left:20px}ul.plain li{margin:4px 0}
+kbd{background:#14102f;border:2px solid var(--ink);border-bottom-width:4px;border-radius:8px;padding:1px 8px;font:800 12.5px ui-monospace,Consolas,monospace;color:var(--yellow)}
+/* Monitor-Karten */
+.mons{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0 4px}
+.mon{width:178px;text-align:center;position:relative;cursor:default}
+.mon .scr{aspect-ratio:16/9;border:4px solid var(--ink);border-radius:12px;display:grid;place-items:center;font-weight:900;font-size:34px;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.35);box-shadow:0 5px 0 var(--ink);position:relative;transition:.12s}
+.mon::after{content:"";display:block;width:34px;height:12px;margin:5px auto 0;background:var(--ink);clip-path:polygon(18% 0,82% 0,100% 100%,0 100%);border-radius:2px}
+.mon.pick{cursor:pointer}.mon.pick:hover .scr{transform:translateY(-3px) rotate(-1deg);filter:brightness(1.12)}
+.mon.sel .scr{outline:4px solid var(--yellow);outline-offset:3px}
+.mon .lbl{margin-top:8px;font-weight:800}.mon .sub2{font-size:12px;color:var(--mute)}
+.mon .star{position:absolute;top:-10px;right:-8px;font-size:20px;filter:drop-shadow(0 2px 0 var(--ink))}
+.mon.c0 .scr{background:linear-gradient(135deg,var(--violet),#5b3fd1)}
+.mon.c1 .scr{background:linear-gradient(135deg,var(--pink),#d2336f)}
+.mon.c2 .scr{background:linear-gradient(135deg,var(--mint),#10a080);color:#06281f;text-shadow:none}
+.mon.c3 .scr{background:linear-gradient(135deg,var(--blue),#2a84c9)}
+.mon.virt .scr{background:repeating-linear-gradient(45deg,#1b1740,#1b1740 10px,#221d52 10px,#221d52 20px);border-style:dashed;border-color:#6c63c4;box-shadow:none;color:#8f87d8;font-size:30px}
+.mon.virt::after{background:#3d3780}
+.mon .live{position:absolute;top:8px;left:8px;margin:0;font-size:10px}
+/* Startklar-Check */
+.bar{height:16px;background:#14102f;border:3px solid var(--ink);border-radius:20px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--mint),var(--blue),var(--violet));transition:width .4s}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:12px}
+.chk{background:#14102f;border:3px solid var(--ink);border-radius:14px;padding:8px 12px;font-weight:700;display:flex;gap:9px;align-items:center}
+.chk.ok{background:#0e4d38}.chk .e{font-size:18px}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.key{background:#14102f;border:3px solid var(--ink);border-radius:14px;padding:9px 12px;display:flex;gap:10px;align-items:center}
+.key kbd{white-space:nowrap}
+.soon-row{display:flex;gap:12px;flex-wrap:wrap}
+.soon-item{background:#14102f;border:3px dashed #6c63c4;border-radius:14px;padding:10px 14px;display:flex;gap:10px;align-items:center;opacity:.9}
+.soon-item .e{font-size:22px}
+@media(max-width:760px){.app{flex-direction:column}aside{width:auto;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;flex-wrap:wrap}.logo{margin:0 10px 0 0}#hdrstate{margin:0}.set{grid-template-columns:1fr}.set .h{grid-column:1}}
 </style>
 </head>
 <body>
-<header>
-  <div class="logo">Zen<b>view</b></div>
+<div class="app">
+<aside>
+  <div class="logo"><svg viewBox="0 0 48 48"><rect x="4" y="5" width="40" height="29" rx="8" fill="#8b5cf6" stroke="#0a0818" stroke-width="3"/><circle cx="17" cy="18" r="3.2" fill="#fff"/><circle cx="31" cy="18" r="3.2" fill="#fff"/><path d="M17 25q7 6 14 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M15 42h18M24 34v8" stroke="#0a0818" stroke-width="3.5" stroke-linecap="round"/></svg><span>Zen<b>view</b></span></div>
   <nav id="nav">
-    <button data-t="connect" class="on">Verbinden</button>
-    <button data-t="host">Hosten</button>
-    <button data-t="settings">Einstellungen</button>
-    <button data-t="info">Info</button>
+    <button data-t="connect" class="on"><span class="ic">🎮</span>Verbinden</button>
+    <button data-t="host"><span class="ic">🏠</span>Hosten</button>
+    <button data-t="settings"><span class="ic">⚙️</span>Einstellungen</button>
+    <button data-t="info"><span class="ic">💡</span>Info</button>
   </nav>
-  <span class="small muted" id="hdrstate"></span>
-</header>
+  <span id="hdrstate"></span>
+</aside>
+<div class="content">
 <div id="banners"></div>
 <main>
 <section id="t-connect" class="on">
   <div class="card">
-    <h2>Meine Hosts</h2>
-    <p class="sub">PCs, mit denen dieses Gerät gekoppelt ist. Nur dieses Gerät kann sich mit ihnen verbinden.</p>
+    <h2>🖥️ Meine Hosts</h2>
+    <p class="sub">PCs, mit denen dieses Gerät gekoppelt ist. Klick auf einen Bildschirm startet genau diesen; „Verbinden“ nimmt deine Standardwahl.</p>
     <div id="hosts"></div>
   </div>
   <div class="card">
-    <h2>Neuen Host koppeln</h2>
+    <h2>🔗 Neuen Host koppeln</h2>
     <p class="sub">Der Besitzer des Hosts erstellt unter „Hosten“ eine persönliche Einladung für dich und nennt dir Adresse und PIN.</p>
     <div class="row">
       <input type="text" id="pair-addr" placeholder="Adresse: zv:… (Zenview-Netz) oder IP:Port" style="flex:2;min-width:220px">
@@ -86,7 +134,7 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
     <div class="small muted" id="pair-note" style="margin-top:8px"></div>
   </div>
   <div class="card">
-    <h2>Dieses Gerät</h2>
+    <h2>🧑‍💻 Dieses Gerät</h2>
     <div class="row"><span class="muted">Gerätename (wird beim Koppeln an Hosts gesendet):</span>
       <input type="text" id="dev-name" maxlength="32" style="width:220px"><button class="btn sec small" id="dev-rename">Speichern</button></div>
     <div class="small muted" style="margin-top:8px">Der geheime Schlüssel dieses Geräts ist an dein Windows-Benutzerkonto gebunden und kann nicht auf ein anderes Gerät kopiert werden.</div>
@@ -95,43 +143,50 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
 
 <section id="t-host">
   <div id="host-unavail" class="card" style="display:none"><h2>Hosten ist hier nicht verfügbar</h2><p class="sub">Hosten (Bildschirm teilen) funktioniert nur unter Windows. Die Verwaltung unten kannst du trotzdem ansehen.</p></div>
-  <div class="card">
+  <div class="card hl">
     <div class="row sp">
       <div><h2><span class="dot" id="host-dot"></span><span id="host-title">Hosten</span></h2>
         <p class="sub" id="host-addr" style="margin:0"></p></div>
       <label class="tog"><input type="checkbox" id="host-on"><span>Verbindungen annehmen</span></label>
     </div>
+    <div style="margin-top:14px"><div class="row sp small" style="margin-bottom:6px"><b id="ready-title">Startklar</b><span id="ready-n"></span></div>
+      <div class="bar"><i id="ready-bar" style="width:0"></i></div><div class="checks" id="ready"></div></div>
   </div>
-  <div class="card" id="host-error" style="display:none;border-color:var(--bad)"><h2><span class="dot bad"></span>Der Host-Server läuft nicht</h2><p class="sub" id="host-error-msg" style="margin:0"></p></div>
+  <div class="card" id="host-error" style="display:none;background:#5a1830"><h2><span class="dot bad"></span>Der Host-Server läuft nicht</h2><p class="sub" id="host-error-msg" style="margin:0"></p></div>
+  <div class="card" id="mon-card">
+    <h2>🖥️ Meine Bildschirme</h2>
+    <p class="sub" id="mon-sub"></p>
+    <div class="mons" id="host-mons"></div>
+  </div>
   <div class="card" id="reach-card">
-    <div class="row sp"><h2>Internet-Zugang (Freunde in anderen Netzwerken)</h2>
+    <div class="row sp"><h2>🌍 Internet-Zugang (Freunde in anderen Netzwerken)</h2>
       <div class="row"><button class="btn sec small" id="reach-retry">Erneut versuchen</button><button class="btn sec small" id="reach-lookup" title="Fragt api.ipify.org nach deiner öffentlichen IP – verrät sie diesem Dienst">Öffentliche IP ermitteln</button></div></div>
     <div id="reach-status"></div>
     <div id="reach-addrs" style="margin-top:10px"></div>
   </div>
   <div class="card">
-    <h2>Freund einladen</h2>
+    <h2>💌 Freund einladen</h2>
     <p class="sub">Jede Einladung gilt für genau eine Person und genau eine PIN. Die Person koppelt ihr Gerät damit einmalig – danach kommt nur dieses Gerät rein.</p>
     <div id="invite-form" class="row">
       <input type="text" id="inv-name" placeholder="Name des Freundes" maxlength="32" style="flex:1;min-width:200px" list="friend-names">
       <datalist id="friend-names"></datalist>
       <select id="inv-ttl"><option value="120">2 Minuten gültig</option><option value="300">5 Minuten gültig</option><option value="900" selected>15 Minuten gültig</option></select>
-      <button class="btn" id="inv-go">Einladung erstellen</button>
+      <button class="btn pink" id="inv-go">Einladung erstellen</button>
     </div>
     <div id="invite-box" style="display:none">
       <div class="row" style="gap:22px"><div class="pin" id="inv-pin">------</div>
         <div><div>Einladung für <b id="inv-for"></b></div>
           <div class="small muted">noch <span id="inv-left"></span> s · <span id="inv-att"></span> Versuche übrig</div>
           <div class="small" style="margin-top:6px">Adresse für den Freund (je nachdem, wo er ist):<div id="inv-addr"></div></div></div>
-        <div class="grow"></div><div class="row"><button class="btn sec" id="inv-copy">Einladung kopieren</button><button class="btn sec" id="inv-cancel">Abbrechen</button></div></div>
+        <div class="grow"></div><div class="row"><button class="btn yellow" id="inv-copy">Einladung kopieren</button><button class="btn sec" id="inv-cancel">Abbrechen</button></div></div>
     </div>
   </div>
   <div class="card" id="events-card" style="display:none">
-    <h2>Letzte Ereignisse</h2>
+    <h2>📜 Letzte Ereignisse</h2>
     <div id="events" class="small"></div>
   </div>
   <div class="card">
-    <h2>Freunde &amp; Geräte</h2>
+    <h2>👥 Freunde &amp; Geräte</h2>
     <p class="sub">Jedes Gerät gehört genau einem Freund. Gesperrte oder entfernte Geräte kommen nicht mehr rein.</p>
     <div id="friends"></div>
   </div>
@@ -139,14 +194,35 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
 
 <section id="t-settings">
   <div class="card">
-    <div class="row sp"><div><h2>Stream-Einstellungen (Client)</h2><p class="sub" style="margin:0">Gelten für deine nächsten Verbindungen.</p></div>
+    <h2>⌨️ Tastenkombinationen im Stream-Fenster</h2>
+    <p class="sub">Funktionieren, während das Stream-Fenster im Vordergrund ist. Sie werden nicht an den Host weitergegeben.</p>
+    <div class="keys">
+      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd></span><span>Maus fangen / lösen (Spielmodus)</span></div>
+      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd></span><span>Vollbild an / aus</span></div>
+      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></span><span>Anderen Host-Monitor zeigen</span></div>
+      <div class="key"><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span><span>Verbindung trennen</span></div>
+    </div>
+    <div class="small muted" style="margin-top:10px">Die Tastenkombinationen sind fest eingebaut, ändern kann man sie noch nicht.</div>
+  </div>
+  <div class="card">
+    <div class="row sp"><div><h2>🎬 Stream-Einstellungen (Client)</h2><p class="sub" style="margin:0">Gelten für deine nächsten Verbindungen.</p></div>
       <button class="btn sec small" id="cs-reset">Auf Standard</button></div>
     <div id="cs"></div>
   </div>
   <div class="card">
-    <h2>Host-Einstellungen</h2>
+    <h2>🏠 Host-Einstellungen</h2>
     <p class="sub">Port, Bandbreite, Bildrate, Fehlerkorrektur und Eingabe-Freigaben wirken nach einem Neustart von Zenview. „Verbindungen annehmen“ und „neue Geräte bestätigen“ sofort.</p>
     <div id="hs"></div>
+  </div>
+  <div class="card">
+    <h2>🚧 Kommt als Nächstes</h2>
+    <p class="sub">Diese Schalter sind noch <b>nicht eingebaut</b> – sie erscheinen hier, sobald die jeweilige Etappe fertig und getestet ist.</p>
+    <div class="soon-row">
+      <div class="soon-item"><span class="e">🔊</span><div><b>Ton vom Host</b><div class="small muted">Etappe 2</div></div><span class="tag soon">bald</span></div>
+      <div class="soon-item"><span class="e">➕</span><div><b>Virtuelle Monitore</b><div class="small muted">Etappe 3 · braucht einmalig einen Treiber</div></div><span class="tag soon">bald</span></div>
+      <div class="soon-item"><span class="e">🎤</span><div><b>Mikrofon zum Host</b><div class="small muted">Etappe 4 · braucht einmalig einen Treiber</div></div><span class="tag soon">bald</span></div>
+      <div class="soon-item"><span class="e">📷</span><div><b>Webcam zum Host</b><div class="small muted">Etappe 5</div></div><span class="tag soon">bald</span></div>
+    </div>
   </div>
 </section>
 
@@ -154,23 +230,25 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
   <div class="card">
     <h2>Zenview <span class="muted small" id="ver"></span></h2>
     <p class="sub">Eigener Remote-Desktop mit Ende-zu-Ende-Verschlüsselung. Läuft portabel, ohne Admin-Rechte.</p>
-    <h3>Tastenkürzel im Stream-Fenster</h3>
-    <ul class="plain"><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> Maus fangen / lösen (Spielmodus)</li><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> Vollbild</li><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd> Verbindung trennen</li></ul>
+    <h3>Leiste am Host</h3>
+    <ul class="plain"><li>Solange jemand verbunden ist, zeigt der Host oben eine Leiste. Du kannst sie verschieben und an den Rändern größer oder kleiner ziehen.</li><li><b>Eingaben sperren</b>: der Gast sieht weiter zu, kann aber nichts mehr bedienen. <b>Trennen</b>: beendet die Sitzung sofort.</li></ul>
     <h3>Sicherheit</h3>
     <ul class="plain">
       <li>Jede Sitzung ist Ende-zu-Ende verschlüsselt (Noise IK, ChaCha20-Poly1305). Im Zenview-Netz können Relay-Server nur verschlüsselte Pakete sehen (sie erfahren IP-Adressen und die Zenview-Netz-Adresse).</li>
       <li>Nur gekoppelte Geräte kommen herein; jedes Gerät gehört genau einem Freund.</li>
       <li>Der Schlüssel eines Geräts ist per Windows-DPAPI an Gerät und Benutzerkonto gebunden.</li>
-      <li>Während einer Verbindung zeigt der Host ein sichtbares Banner mit „Trennen“.</li>
-      <li>Es ist immer nur eine Sitzung gleichzeitig aktiv.</li>
+      <li>Während einer Verbindung zeigt der Host eine sichtbare Leiste mit „Trennen“.</li>
+      <li>Es ist immer nur eine Sitzung gleichzeitig aktiv (dasselbe Gerät kann seine Sitzung ersetzen, z. B. beim Monitorwechsel).</li>
     </ul>
     <h3>Noch nicht enthalten</h3>
-    <ul class="plain"><li>Audio, Mikrofon, Webcam, mehrere (virtuelle) Monitore – kommen in späteren Etappen.</li><li>Zenview-Netz (Internet ohne Portfreigabe) ist neu und nur lokal getestet, nicht in echten Netzen mit CGNAT/Relay.</li><li>Automatische Suche im LAN: Adresse bitte manuell eingeben.</li></ul>
+    <ul class="plain"><li>Audio, Mikrofon, Webcam, virtuelle Monitore und mehrere Fenster gleichzeitig – kommen in späteren Etappen.</li><li>Das Bild wurde erst auf wenigen Rechnern getestet. Wenn du Fehler siehst: <code>zenview-data\zenview.log</code> enthält die Details.</li><li>Automatische Suche im LAN: Adresse bitte manuell eingeben.</li></ul>
     <h3>Daten</h3><div class="small muted" id="cfgdir"></div>
   </div>
   <div class="card"><div class="row sp"><div><h2>Zenview beenden</h2><p class="sub" style="margin:0">Beendet auch das Hosten.</p></div><button class="btn bad" id="quit">Beenden</button></div></div>
 </section>
 </main>
+</div>
+</div>
 <div id="toast"></div>
 <script>
 "use strict";
@@ -194,6 +272,18 @@ document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="t-"+b.dataset.t));
 });
 
+const AVC=["#8b5cf6","#ff5fa2","#2de2b0","#4cc9f0","#ff9e4a","#ffd23f"];
+function avaColor(n){let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))>>>0;return AVC[h%AVC.length]}
+function ava(n){return `<div class="ava" style="background:${avaColor(n)}">${esc((String(n)[0]||"?").toUpperCase())}</div>`}
+/* Monitor-Karten. opts: pick (klickbar), sel (gewählter Index), live (gestreamter Index), virt (Anzahl Platzhalter) */
+function monCards(list,opts){
+  opts=opts||{};
+  let h=list.map(m=>{const i=m.index,hz=m.hz||m.refresh_hz;
+    return `<div class="mon c${i%4} ${opts.pick?"pick":""} ${opts.sel===i?"sel":""}" ${opts.pick?`data-mon="${i}" title="Diesen Bildschirm streamen"`:""}>
+      ${m.primary?'<span class="star" title="Hauptbildschirm">⭐</span>':""}${opts.live===i?'<span class="live">LIVE</span>':""}
+      <div class="scr">${i+1}</div><div class="lbl">Monitor ${i+1}</div><div class="sub2">${m.width}×${m.height}${hz?` · ${hz} Hz`:""}</div></div>`}).join("");
+  for(let k=0;k<(opts.virt||0);k++)h+=`<div class="mon virt" title="Virtuelle Monitore sind noch nicht eingebaut (Etappe 3)"><div class="scr">＋</div><div class="lbl">Virtuell ${k+1}</div><div class="sub2"><span class="tag soon">bald</span></div></div>`;
+  return h}
 function ago(u){if(!u)return"noch nie";const d=Math.max(0,Date.now()/1000-u);if(d<90)return"gerade eben";if(d<5400)return"vor "+Math.round(d/60)+" min";if(d<172800)return"vor "+Math.round(d/3600)+" h";return"vor "+Math.round(d/86400)+" Tagen"}
 function tog(id,label,checked,disabled){return `<label class="tog"><input type="checkbox" ${checked?"checked":""} ${disabled?"disabled":""} data-k="${id}"><span>${label}</span></label>`}
 
@@ -208,17 +298,24 @@ function render(){
       <div class="row"><button class="btn" onclick="act('decide',{number:${p.id},allow:true})">Zulassen</button><button class="btn sec" onclick="act('decide',{number:${p.id},allow:false})">Ablehnen</button></div></div></div>`;
   }
   if(h.session){
-    b+=`<div class="banner sess"><div class="in row sp"><div><span class="dot on"></span><b>${esc(h.session.friend)}</b> (${esc(h.session.device)}) ist mit diesem PC verbunden · ${Math.floor(h.session.seconds/60)}:${String(h.session.seconds%60).padStart(2,"0")}</div>
+    b+=`<div class="banner sess"><div class="in row sp"><div><span class="live">LIVE</span><b>${esc(h.session.friend)}</b> (${esc(h.session.device)}) ist mit diesem PC verbunden · ${Math.floor(h.session.seconds/60)}:${String(h.session.seconds%60).padStart(2,"0")}</div>
       <button class="btn bad" onclick="act('kick',{},'Getrennt')">Trennen</button></div></div>`;
   }
   $("#banners").innerHTML=b;
 
   // Verbinden
-  $("#hosts").innerHTML=s.client.hosts.length?s.client.hosts.map(x=>`<div class="host"><div class="ava">${esc(x.name[0]||"?").toUpperCase()}</div>
-    <div class="grow"><b>${esc(x.name)}</b><div class="small muted">${esc(x.addr||"keine Adresse")}</div></div>
-    <button class="btn" data-connect="${esc(x.name)}">Verbinden</button>
-    <button class="btn sec small" data-forget="${esc(x.name)}">Entfernen</button></div>`).join(""):`<div class="empty">Noch kein Host gekoppelt.</div>`;
+  const defMon=+(((s.client_settings.find(e=>e.key==="monitor")||{}).value)||0);
+  $("#hosts").innerHTML=s.client.hosts.length?s.client.hosts.map(x=>{
+    const mons=x.monitors||[];
+    const monHtml=mons.length?`<div class="mons" style="margin:14px 0 2px">${monCards(mons,{pick:true,sel:defMon})}</div><div class="small muted">Klick auf einen Bildschirm verbindet sofort mit ihm. Im Stream-Fenster wechselst du mit <kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd>.</div>`
+      :`<div class="small muted" style="margin-top:10px">Welche Bildschirme dieser Host hat, siehst du hier nach der ersten Verbindung. Standard: Monitor ${defMon+1}.</div>`;
+    return `<div class="hostcard"><div class="host">${ava(x.name)}
+    <div class="grow"><b style="font-size:16px">${esc(x.name)}</b><div class="small muted" style="word-break:break-all">${esc(x.addr||"keine Adresse")}</div></div>
+    <button class="btn" data-connect="${esc(x.name)}">▶ Verbinden</button>
+    <button class="btn sec small" data-forget="${esc(x.name)}">Entfernen</button></div>${monHtml}</div>`}).join(""):`<div class="empty">Noch kein Host gekoppelt. Unten kannst du einen koppeln. 👇</div>`;
   document.querySelectorAll("[data-connect]").forEach(b=>b.onclick=async()=>{b.disabled=true;await act("client/connect",{name:b.dataset.connect},"Stream-Fenster wird geöffnet …");b.disabled=false});
+  document.querySelectorAll(".hostcard").forEach(card=>{const name=card.querySelector("[data-connect]").dataset.connect;
+    card.querySelectorAll("[data-mon]").forEach(m=>m.onclick=()=>act("client/connect",{name,monitor:+m.dataset.mon},"Monitor "+(+m.dataset.mon+1)+" wird geöffnet …"))});
   document.querySelectorAll("[data-forget]").forEach(b=>b.onclick=()=>{if(confirm("Host „"+b.dataset.forget+"“ vergessen? Danach musst du neu koppeln."))act("client/forget",{name:b.dataset.forget},"Entfernt")});
   if(document.activeElement!==$("#dev-name"))$("#dev-name").value=s.client.name;
 
@@ -228,6 +325,7 @@ function render(){
   $("#host-title").textContent=h.host_name;
   $("#host-addr").innerHTML=`Port ${s.host_port} (TCP+UDP)`;
   renderReach();
+  renderHostExtras();
   $("#host-error").style.display=s.host_error?"block":"none";if(s.host_error)$("#host-error-msg").textContent=s.host_error+" – Freunde können sich deshalb NICHT verbinden.";
   if(document.activeElement!==$("#host-on"))$("#host-on").checked=h.hosting_enabled;
   $("#friend-names").innerHTML=h.friends.map(f=>`<option value="${esc(f.name)}">`).join("");
@@ -243,6 +341,26 @@ function render(){
   renderSettings("#hs",s.host_settings,"settings/host",true);
 }
 
+function renderHostExtras(){
+  const s=S,h=s.host,mons=s.host_monitors||[];
+  $("#mon-card").style.display=s.host_available?"block":"none";
+  const sessMon=null;
+  $("#mon-sub").textContent=mons.length?`Dieser PC hat ${mons.length} Bildschirm${mons.length>1?"e":""}. Freunde können jeden davon ansehen. Weitere (virtuelle) Bildschirme sind geplant.`:"Bildschirme werden ermittelt …";
+  $("#host-mons").innerHTML=monCards(mons,{virt:Math.max(1,3-mons.length)});
+  const L=s.link,r=s.reach;
+  const net=(L&&L.online)||(r&&(r.upnp==="ok"||r.tailscale_ip));
+  const hasDev=h.friends.some(f=>f.devices.length>0);
+  const checks=[
+    [h.hosting_enabled&&s.host_available&&!s.host_error,"Hosten ist an","🚀"],
+    [!!net,"Internet-Zugang bereit","🌍"],
+    [h.friends.length>0||!!h.invite,"Freund eingeladen","💌"],
+    [hasDev,"Gerät gekoppelt","🔗"]];
+  const n=checks.filter(c=>c[0]).length;
+  $("#ready-bar").style.width=(n*25)+"%";
+  $("#ready-n").textContent=n+" / 4";
+  $("#ready-title").textContent=n===4?"Startklar! 🎉 Dein Freund kann sich jetzt verbinden":"Startklar-Check";
+  $("#ready").innerHTML=checks.map(c=>`<div class="chk ${c[0]?"ok":""}"><span class="e">${c[0]?"✅":c[2]}</span>${c[1]}</div>`).join("");
+}
 function addrLines(){
   const s=S,r=s.reach,port=s.host_port,L=[];
   const row=(label,ip,note)=>`<div class="small"><span class="muted">${label}:</span> <b>${esc(ip)}:${port}</b>${note?` <span class="muted">${note}</span>`:""}</div>`;
@@ -277,7 +395,7 @@ function renderFriends(){
   $("#friends").innerHTML=h.friends.map(f=>{
     const q=esc(f.name);
     return `<div class="friend ${f.blocked?"blocked":""}" data-f="${q}">
-      <div class="row sp"><div><b>${q}</b> ${f.blocked?'<span class="tag bad">gesperrt</span>':""} <span class="small muted">${f.devices.length}/${f.max_devices} Geräte</span></div>
+      <div class="row sp"><div class="row">${ava(f.name)}<div><b style="font-size:16px">${q}</b> ${f.blocked?'<span class="tag bad">gesperrt</span>':""} <span class="small muted">${f.devices.length}/${f.max_devices} Geräte</span></div></div>
         <div class="row"><button class="btn sec small" data-act="blocked">${f.blocked?"Entsperren":"Sperren"}</button><button class="btn sec small" data-act="remove">Freund entfernen</button></div></div>
       <div class="row" style="margin-top:10px;gap:18px">${tog("allow_input","Tastatur/Maus",f.allow_input)}${tog("allow_gamepad","Gamepad",f.allow_gamepad)}${tog("ask_each_time","Jedes Mal fragen",f.ask_each_time)}
         <label class="small muted">max. Geräte <select data-k="max_devices">${[1,2,3,4,5,8,10].map(n=>`<option ${n===f.max_devices?"selected":""}>${n}</option>`).join("")}</select></label></div>
@@ -298,17 +416,30 @@ function renderFriends(){
   });
 }
 
-const LABELS={monitor:"Monitor",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",link_enabled:"Zenview-Netz",relay_url:"Eigener Relay-Server",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen"};
+const LABELS={monitor:"Standard-Monitor (0 = erster)",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",link_enabled:"Zenview-Netz",relay_url:"Eigener Relay-Server",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen"};
+const GROUPS={
+  cs:[["🎞️ Bild",["monitor","fps","bitrate_mbps","resolution_height","vsync"]],["🖱️ Fenster & Maus",["fullscreen","capture_mouse_on_connect","show_stats"]]],
+  hs:[["🔌 Verbindung",["hosting_enabled","port","upnp","link_enabled","relay_url"]],["📶 Qualität",["max_bitrate_mbps","max_fps","fec_percent"]],["🛡️ Rechte",["allow_input","allow_gamepad","confirm_new_devices"]]]};
 function renderSettings(sel,list,path,host){
   const box=$(sel);
   if(box.contains(document.activeElement)&&document.activeElement.tagName==="INPUT"&&document.activeElement.type!=="checkbox")return;
-  box.innerHTML=list.map(e=>{
+  const row=e=>{
     const isb=e.value==="an"||e.value==="aus";
     const ctl=isb?`<label class="tog"><input type="checkbox" ${e.value==="an"?"checked":""} data-key="${e.key}"><span>${e.value}</span></label>`:`<input type="text" value="${esc(e.value)}" data-key="${e.key}" style="width:140px">`;
-    return `<div class="set"><div>${esc(LABELS[e.key]||e.key)}<br><code>${e.key}</code></div><div>${ctl}</div><div class="h">${esc(e.help)}</div></div>`}).join("");
+    return `<div class="set"><div>${esc(LABELS[e.key]||e.key)}<br><code>${e.key}</code></div><div>${ctl}</div><div class="h">${esc(e.help)}</div></div>`};
+  const groups=GROUPS[host?"hs":"cs"],used=new Set();
+  let html="";
+  for(const [title,keys] of groups){
+    const items=keys.map(k=>list.find(e=>e.key===k)).filter(Boolean);
+    items.forEach(e=>used.add(e.key));
+    if(items.length)html+=`<h3>${title}</h3>`+items.map(row).join("");
+  }
+  const rest=list.filter(e=>!used.has(e.key));
+  if(rest.length)html+=`<h3>Weiteres</h3>`+rest.map(row).join("");
+  box.innerHTML=html;
   box.querySelectorAll("[data-key]").forEach(i=>{
     const send=async()=>{const v=i.type==="checkbox"?(i.checked?"an":"aus"):i.value.trim();
-      const r=await act(path,{key:i.dataset.key,value:v});if(r)toast("Gespeichert")};
+      const r=await act(path,{key:i.dataset.key,value:v});if(r)toast("Gespeichert ✔")};
     i.onchange=send;
   });
 }

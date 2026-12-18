@@ -5652,7 +5652,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-app"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5669,7 +5669,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-client"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5685,7 +5685,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-host"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -5700,7 +5700,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-link"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "bytes",
  "hex",
@@ -5715,7 +5715,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-proto"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "base64 0.23.1",
  "blake2 0.10.6",
@@ -5735,7 +5735,7 @@ dependencies = [
 
 [[package]]
 name = "zenview-ui"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "hex",
  "igd-next",

@@ -65,6 +65,8 @@ struct AppBackend {
     quit_tx: Sender<()>,
     reach: Option<Arc<zenview_ui::reach::Reach>>,
     link: Arc<Mutex<Option<Arc<zenview_link::Link>>>>,
+    #[cfg(windows)]
+    monitor_cache: Mutex<(std::time::Instant, Vec<serde_json::Value>)>,
 }
 
 impl zenview_ui::Backend for AppBackend {
@@ -77,11 +79,37 @@ impl zenview_ui::Backend for AppBackend {
     fn host_port(&self) -> u16 {
         self.port
     }
-    fn connect(&self, host_name: &str) -> Result<(), String> {
+    fn host_monitors(&self) -> Vec<serde_json::Value> {
+        #[cfg(windows)]
+        {
+            // Bildschirme ändern sich selten; die Abfrage ist aber nicht ganz billig → kurz zwischenspeichern.
+            let mut c = self.monitor_cache.lock().unwrap();
+            if c.0.elapsed() > std::time::Duration::from_secs(4) || c.1.is_empty() {
+                if let Ok(list) = zenview_host::gfx::enumerate_monitors() {
+                    c.1 = list
+                        .iter()
+                        .map(|m| serde_json::json!({ "index": m.index, "name": m.name, "width": m.width(), "height": m.height(), "hz": m.refresh_hz, "primary": m.rect.left == 0 && m.rect.top == 0 }))
+                        .collect();
+                }
+                c.0 = std::time::Instant::now();
+            }
+            c.1.clone()
+        }
+        #[cfg(not(windows))]
+        {
+            Vec::new()
+        }
+    }
+    fn connect(&self, host_name: &str, monitor: Option<u8>) -> Result<(), String> {
         #[cfg(windows)]
         {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let mut child = std::process::Command::new(exe).arg("connect").arg(host_name).spawn().map_err(|e| format!("Stream-Fenster konnte nicht gestartet werden: {e}"))?;
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("connect").arg(host_name);
+            if let Some(m) = monitor {
+                cmd.arg("--monitor").arg(m.to_string());
+            }
+            let mut child = cmd.spawn().map_err(|e| format!("Stream-Fenster konnte nicht gestartet werden: {e}"))?;
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
@@ -89,7 +117,7 @@ impl zenview_ui::Backend for AppBackend {
         }
         #[cfg(not(windows))]
         {
-            let _ = host_name;
+            let _ = (host_name, monitor);
             Err("Streamen ist nur unter Windows möglich (hier läuft nur die Oberfläche zum Testen).".into())
         }
     }
@@ -247,7 +275,7 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
     }
     let link: Arc<Mutex<Option<Arc<zenview_link::Link>>>> = Arc::new(Mutex::new(None));
     let host_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let backend = Arc::new(AppBackend { port: hs.port, host_error: host_error.clone(), host: host_ok, quit_tx, reach: reach.clone(), link: link.clone() });
+    let backend = Arc::new(AppBackend { port: hs.port, host_error: host_error.clone(), host: host_ok, quit_tx, reach: reach.clone(), link: link.clone(), #[cfg(windows)] monitor_cache: Mutex::new((std::time::Instant::now() - std::time::Duration::from_secs(60), Vec::new())) });
     link_resolver(true);
     if hs.link_enabled {
         // Zenview-Netz: feste Adresse dieses Hosts (Schlüssel an Gerät/Benutzer gebunden), im Hintergrund starten.

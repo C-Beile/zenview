@@ -15,6 +15,8 @@ pub struct Injector {
     vigem: Option<std::sync::Arc<vigem_client::Client>>,
     vigem_failed: bool,
     allow_input: bool,
+    /// Vom Host in der Leiste gesperrt (zusätzlich zu den Rechten des Freundes).
+    blocked: bool,
     allow_gamepad: bool,
 }
 
@@ -76,10 +78,17 @@ fn button_from_id(i: u8) -> MouseButton {
 
 impl Injector {
     pub fn new(monitor: RECT, allow_input: bool, allow_gamepad: bool) -> Self {
-        Injector { allow_input, allow_gamepad, monitor, keys: HashSet::new(), buttons: HashSet::new(), pads: Default::default(), vigem: None, vigem_failed: false }
+        Injector { allow_input, blocked: false, allow_gamepad, monitor, keys: HashSet::new(), buttons: HashSet::new(), pads: Default::default(), vigem: None, vigem_failed: false }
+    }
+
+    pub fn set_blocked(&mut self, b: bool) {
+        self.blocked = b;
     }
 
     pub fn apply(&mut self, ev: &InputEvent) {
+        if self.blocked && !matches!(ev, InputEvent::ReleaseAll) {
+            return;
+        }
         let is_pad = matches!(ev, InputEvent::Gamepad(_));
         if (is_pad && !self.allow_gamepad) || (!is_pad && !matches!(ev, InputEvent::ReleaseAll) && !self.allow_input) {
             return; // vom Host gesperrt (Nur-Zuschauen bzw. kein Gamepad)

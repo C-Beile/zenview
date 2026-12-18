@@ -25,7 +25,12 @@ pub trait Backend: Send + Sync + 'static {
     fn host_available(&self) -> bool;
     fn host_port(&self) -> u16;
     /// Öffnet ein Stream-Fenster zum gekoppelten Host `host_name`.
-    fn connect(&self, host_name: &str) -> Result<(), String>;
+    /// `monitor` = Host-Monitor (Index); None = gespeicherte Einstellung.
+    fn connect(&self, host_name: &str, monitor: Option<u8>) -> Result<(), String>;
+    /// Bildschirme dieses PCs (nur wenn er hosten kann): [{index,name,width,height,hz,primary}]
+    fn host_monitors(&self) -> Vec<Value> {
+        Vec::new()
+    }
     /// Beendet die ganze Anwendung.
     fn quit(&self);
     /// Erreichbarkeit aus dem Internet (UPnP/CGNAT/Tailscale), falls die Anwendung sie ermittelt.
@@ -144,6 +149,7 @@ struct Body {
     number: Option<u64>,
     allow: bool,
     ttl_s: Option<u64>,
+    monitor: Option<u8>,
 }
 
 impl Ui {
@@ -306,10 +312,15 @@ impl Ui {
             }
             (true, "/api/client/forget") => {
                 let removed = self.client.lock().unwrap().remove_peer(&b.name).map_err(e)?;
-                if removed { Ok(json!({})) } else { Err("Host nicht gefunden".into()) }
+                if removed {
+                    zenview_proto::monitors::forget(&b.name);
+                    Ok(json!({}))
+                } else {
+                    Err("Host nicht gefunden".into())
+                }
             }
             (true, "/api/client/connect") => {
-                self.backend.connect(&b.name)?;
+                self.backend.connect(&b.name, b.monitor)?;
                 Ok(json!({}))
             }
             (true, "/api/reach/lookup") => {
@@ -339,7 +350,10 @@ impl Ui {
         let hosts: Vec<Value> = client
             .peers()
             .iter()
-            .map(|p| json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix }))
+            .map(|p| {
+                let mons = zenview_proto::monitors::load(&p.name);
+                json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix, "monitors": mons })
+            })
             .collect();
         let cs = ClientSettings::load().unwrap_or_default();
         let hs = HostSettings::load().unwrap_or_default();
@@ -352,6 +366,7 @@ impl Ui {
             "link": self.backend.link_info(),
             "host_error": self.backend.host_error(),
             "host": snap,
+            "host_monitors": self.backend.host_monitors(),
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),
             "host_settings": entries(hs.entries()),

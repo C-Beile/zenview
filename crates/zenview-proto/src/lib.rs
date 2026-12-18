@@ -11,6 +11,7 @@ pub mod error;
 pub mod framing;
 pub mod hostnet;
 pub mod media;
+pub mod monitors;
 pub mod pairing;
 pub mod protect;
 pub mod session;

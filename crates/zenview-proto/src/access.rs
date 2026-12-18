@@ -340,15 +340,25 @@ impl AccessController {
         Ok(Authorized { friend, device, public: hex::encode(public), allow_input: policy.allow_input, allow_gamepad: policy.allow_gamepad })
     }
 
-    /// Meldet den Start einer Sitzung. Es ist nur eine gleichzeitig erlaubt.
+    /// Meldet den Start einer Sitzung. Es ist nur eine gleichzeitig erlaubt. Verbindet sich dasselbe
+    /// Gerät erneut (z. B. um den Monitor zu wechseln), ersetzt die neue Sitzung die alte.
     pub fn begin_session(self: &Arc<Self>, a: &Authorized) -> std::result::Result<SessionGuard, String> {
-        let mut st = self.st.lock().unwrap();
-        if let Some(s) = &st.session {
-            return Err(format!("{} ({}) ist bereits mit diesem Host verbunden", s.friend, s.device));
+        for _ in 0..50 {
+            {
+                let mut st = self.st.lock().unwrap();
+                match &st.session {
+                    None => {
+                        let kicked = Arc::new(AtomicBool::new(false));
+                        st.session = Some(SessionState { friend: a.friend.clone(), device: a.device.clone(), public: a.public.clone(), since: Instant::now(), kicked: kicked.clone() });
+                        return Ok(SessionGuard { ac: self.clone(), kicked });
+                    }
+                    Some(s) if s.public == a.public => s.kicked.store(true, Ordering::SeqCst),
+                    Some(s) => return Err(format!("{} ({}) ist bereits mit diesem Host verbunden", s.friend, s.device)),
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
-        let kicked = Arc::new(AtomicBool::new(false));
-        st.session = Some(SessionState { friend: a.friend.clone(), device: a.device.clone(), public: a.public.clone(), since: Instant::now(), kicked: kicked.clone() });
-        Ok(SessionGuard { ac: self.clone(), kicked })
+        Err("Die vorherige Sitzung dieses Geräts wurde nicht rechtzeitig beendet".into())
     }
 
     pub fn kick_active(&self) -> bool {

@@ -1,6 +1,15 @@
-## Zenview v0.1.6 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
+## Zenview v0.1.7 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
 
-**Neu in v0.1.6: Absturz beim Verbinden behoben** (Fehler beim Start des NVENC-Encoders: „attempted to zero-initialize type NV_ENC_PRESET_CONFIG“). Gefunden über das Log von v0.1.5. Der Encoder-Start wurde noch nie auf echter Hardware vollständig durchlaufen – es kann der nächste Fehler folgen; bitte `zenview-data\zenview.log` schicken.
+**Neu in v0.1.7: weißer Bildschirm behoben, neue Oberfläche, neue Host-Leiste.**
+- **Weißer Bildschirm:** Host, Netz und Decoder liefen bereits (60 fps im Titel), aber **jedes** Bild scheiterte beim Zeichnen im Client mit „Falscher Parameter“ (E_INVALIDARG) – gefunden über das Client-Log. Der Client probiert jetzt automatisch drei Anzeigewege (GPU direkt → GPU mit Kopie → CPU-Rückfall) und wechselt bei Fehlern selbst; der genaue Fehler steht im Log und, falls gar nichts geht, in der Fensterleiste. Der CPU-Weg ist unter Linux getestet, die Anzeigewege laufen in der Windows-CI auf D3D11. **Auf echter Hardware noch nicht gesehen – bitte testen.** Im Log steht „Anzeige: Modus … funktioniert“.
+- **Monitore:** Unter „Hosten“ siehst du die Bildschirme deines PCs als Karten (plus gestrichelte Platzhalter für virtuelle Monitore – die gibt es **noch nicht**, sie brauchen einen Treiber, Etappe 3). Unter „Verbinden“ zeigt jeder Host seine Bildschirme (nach der ersten Verbindung); Klick auf einen Bildschirm startet genau diesen. Im Stream-Fenster wechselt `Strg+Alt+1…9` den Monitor. **Noch nicht möglich:** mehrere Monitore gleichzeitig in mehreren Fenstern (Etappe 3).
+- **Neue Oberfläche:** Seitenleiste, bunter Cartoon-Stil, Startklar-Check mit Fortschrittsbalken, Tastenkombinationen unter „Einstellungen“, Einstellungen nach Themen gruppiert.
+- **Neue Leiste am Host:** selbst gezeichnet, verschiebbar, an den Rändern größer/kleiner ziehbar, Text wird sauber gekürzt. Neu: **„Eingaben sperren“** (Gast sieht weiter zu, kann aber nichts mehr bedienen) und **„Trennen“**.
+- Dasselbe Gerät kann seine Sitzung ersetzen (nötig für den Monitorwechsel); andere Geräte werden weiterhin abgewiesen, solange jemand verbunden ist.
+- **Noch nicht eingebaut** (und in der Oberfläche als „bald“ markiert): Ton, Mikrofon, Webcam, virtuelle Monitore.
+
+
+**v0.1.6: Absturz beim Verbinden behoben** (Fehler beim Start des NVENC-Encoders: „attempted to zero-initialize type NV_ENC_PRESET_CONFIG“). Gefunden über das Log von v0.1.5. Der Encoder-Start wurde noch nie auf echter Hardware vollständig durchlaufen – es kann der nächste Fehler folgen; bitte `zenview-data\zenview.log` schicken.
 
 **v0.1.5 (Diagnose für „Verbinden geht nicht“):** Scheitert der Aufbau von Bildaufnahme/Encoder am Host, bekommt der Client jetzt den genauen Grund („Host-Fehler: NVENC-Encoder konnte nicht gestartet werden …“) und der Host zeigt ihn unter „Letzte Ereignisse“. Abstürze (Panik oder Windows-Ausnahme) werden in `zenview-data\zenview.log` protokolliert, bei Panik erscheint ein Fenster. Jeder Schritt des Sitzungsaufbaus steht im Log.
 

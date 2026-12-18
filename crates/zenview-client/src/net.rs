@@ -100,6 +100,7 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
     let (mut frames, mut bytes, mut host_us, mut client_us) = (0u32, 0usize, 0u64, 0u64);
     let mut win_t = Instant::now();
     let mut dropped = 0u32;
+    let mut present_err: Option<String> = None;
 
     let request_idr = |last: &mut Instant| {
         if last.elapsed() > Duration::from_millis(100) {
@@ -145,8 +146,9 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
                     Ok(list) => {
                         if let Some(last) = list.last() {
                             let mut r = a.renderer.lock().unwrap();
-                            if let Err(e) = r.present(last) {
-                                log::warn!("Present: {e:#}");
+                            match r.present(last) {
+                                Ok(()) => present_err = None,
+                                Err(e) => present_err = Some(format!("{e:#}")),
                             }
                         }
                         if !list.is_empty() {
@@ -184,7 +186,11 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
                 "Zenview – {} · {:.0} fps · {:.1} Mbit/s · Host {:.1} ms · Netz ≈{:.1} ms · Client {:.1} ms · Σ ≈{:.1} ms · verloren {}  [Strg+Alt+M Maus fangen · +F Vollbild · +Q Trennen]",
                 a.host_name, frames as f64 / secs, bytes as f64 * 8.0 / secs / 1e6, h, rtt / 2.0, c, h + rtt / 2.0 + c, dropped
             );
-            if a.show_stats {
+            let title = match &present_err {
+                Some(e) => format!("Zenview – ⚠ Anzeigefehler: {e}"),
+                None => title,
+            };
+            if a.show_stats || present_err.is_some() {
                 let _ = a.proxy.send_event(UserEvent::Title(title));
             }
             frames = 0;

@@ -17,7 +17,7 @@ struct Be;
 impl zenview_ui::Backend for Be {
     fn host_available(&self) -> bool { true }
     fn host_port(&self) -> u16 { 1 }
-    fn connect(&self, _: &str) -> Result<(), String> { Ok(()) }
+    fn connect(&self, _: &str, _: Option<u8>) -> Result<(), String> { Ok(()) }
     fn quit(&self) {}
 }
 
@@ -111,10 +111,11 @@ fn friends_use_only_their_own_devices() {
     let host_pub = c1.peer_key(&c1.peers()[0]).unwrap();
     let conn = clientnet::connect(addr.parse().unwrap(), &host_pub, &c1.keys().unwrap(), hello()).expect("Annas Gerät muss rein");
     assert_eq!(conn.welcome.host_name, "H");
-    // Zweite Verbindung währenddessen: nur eine Sitzung gleichzeitig
-    let e = clientnet::connect(addr.parse().unwrap(), &host_pub, &c1.keys().unwrap(), hello()).err().expect("zweite Sitzung abgelehnt");
-    assert!(e.to_string().contains("bereits"), "{e}");
+    // Dasselbe Gerät verbindet sich erneut (z. B. Monitorwechsel): die neue Sitzung ersetzt die alte.
+    let conn2 = clientnet::connect(addr.parse().unwrap(), &host_pub, &c1.keys().unwrap(), hello()).expect("dasselbe Gerät darf seine Sitzung ersetzen");
+    assert_eq!(access.snapshot().session.as_ref().map(|s| s.device.clone()), Some(c1.name().to_string()));
     drop(conn);
+    drop(conn2);
     std::thread::sleep(Duration::from_millis(1700));
 
     // --- Ein fremdes Gerät (nicht gekoppelt) kommt nicht rein, auch nicht mit Annas Host-Schlüssel

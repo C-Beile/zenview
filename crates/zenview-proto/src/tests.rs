@@ -352,6 +352,28 @@ mod access_tests {
     }
 
     #[test]
+    fn same_device_replaces_its_own_session() {
+        let (ac, dir) = controller("replace", ApprovalMode::Auto, 500);
+        assert!(pair(&ac, "Anna", &peer(1, "Laptop")));
+        let a1 = ac.authorize_session(&[1; 32]).unwrap();
+        let g1 = ac.begin_session(&a1).unwrap();
+        let ac2 = ac.clone();
+        let a1b = a1.clone();
+        // Die neue Sitzung wartet, bis die alte (nach dem Kick) freigegeben wird.
+        let t = std::thread::spawn(move || ac2.begin_session(&a1b).map(|g| drop(g)));
+        for _ in 0..50 {
+            if g1.kicked.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(g1.kicked.load(std::sync::atomic::Ordering::SeqCst), "alte Sitzung muss beendet werden");
+        drop(g1);
+        assert!(t.join().unwrap().is_ok(), "neue Sitzung desselben Geräts muss starten");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn host_must_approve_new_devices_in_ask_mode() {
         let (ac, dir) = controller("ask", ApprovalMode::Ask, 3000);
         ac.create_invite("Anna", Duration::from_secs(60)).unwrap();

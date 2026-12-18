@@ -1,6 +1,7 @@
 //! Zenview-Client (Windows): zeigt einen Host-Monitor in einem Fenster und sendet Eingaben.
 #![cfg_attr(not(windows), allow(unused))]
 
+pub mod convert;
 #[cfg(windows)]
 mod decode;
 #[cfg(windows)]
@@ -144,6 +145,8 @@ mod app {
         println!("Verbinde mit '{}' ({addr}) …", peer.name);
         let conn = net::connect(addr, &host_pub, &keys, ClientHello { name: store.name().to_string(), monitor: cfg.monitor, max_fps: cfg.fps, bitrate_kbps: cfg.bitrate_mbps * 1000, target_height: cfg.resolution_height })?;
         let s = conn.welcome.stream.clone();
+        // Für die Oberfläche merken, welche Bildschirme dieser Host hat.
+        zenview_proto::monitors::save(&peer.name, &conn.welcome.monitors);
         println!("Verbunden. Host-Monitore:");
         for m in &conn.welcome.monitors {
             println!("  [{}] {}  {}x{} @ {} Hz{}", m.index, m.name, m.width, m.height, m.refresh_hz, if m.index == s.monitor { "   ← wird gestreamt" } else { "" });
@@ -172,6 +175,7 @@ mod app {
         stop: Arc<AtomicBool>,
         tx: Option<Arc<Mutex<zenview_proto::session::SecureSender>>>,
         stream: (u32, u32),
+        stream_monitor: u8,
         win_size: (u32, u32),
         mods: ModifiersState,
         captured: bool,
@@ -182,6 +186,7 @@ mod app {
     impl App {
         fn new(conn: net::Connection, host_name: String, proxy: EventLoopProxy<UserEvent>, cfg: zenview_proto::settings::ClientSettings) -> App {
             let stream = (conn.welcome.stream.width, conn.welcome.stream.height);
+            let stream_monitor = conn.welcome.stream.monitor;
             App {
                 conn: Some(conn),
                 host_name,
@@ -193,6 +198,7 @@ mod app {
                 stop: Arc::new(AtomicBool::new(false)),
                 tx: None,
                 stream,
+                stream_monitor,
                 win_size: (1, 1),
                 mods: ModifiersState::empty(),
                 captured: false,
@@ -218,6 +224,12 @@ mod app {
                 t.shutdown();
             }
             el.exit();
+        }
+
+        /// Startet ein neues Stream-Fenster für einen anderen Monitor desselben Hosts.
+        fn switch_monitor(&self, n: u8) -> bool {
+            let Ok(exe) = std::env::current_exe() else { return false };
+            std::process::Command::new(exe).arg("connect").arg(&self.host_name).arg("--monitor").arg(n.to_string()).spawn().is_ok()
         }
 
         fn set_capture(&mut self, on: bool) {
@@ -396,6 +408,24 @@ mod app {
                             }
                             KeyCode::KeyQ => {
                                 self.shutdown(el, None);
+                                return;
+                            }
+                            // Strg+Alt+1…9: anderen Host-Monitor zeigen (öffnet ein neues Fenster, das alte schließt sich).
+                            KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::Digit5 | KeyCode::Digit6 | KeyCode::Digit7 | KeyCode::Digit8 | KeyCode::Digit9 => {
+                                let n = match code {
+                                    KeyCode::Digit1 => 0,
+                                    KeyCode::Digit2 => 1,
+                                    KeyCode::Digit3 => 2,
+                                    KeyCode::Digit4 => 3,
+                                    KeyCode::Digit5 => 4,
+                                    KeyCode::Digit6 => 5,
+                                    KeyCode::Digit7 => 6,
+                                    KeyCode::Digit8 => 7,
+                                    _ => 8,
+                                };
+                                if n != self.stream_monitor && self.switch_monitor(n) {
+                                    self.shutdown(el, None);
+                                }
                                 return;
                             }
                             _ => false,
