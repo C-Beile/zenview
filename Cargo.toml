@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/zenview-ui", "crates/zenview-app", "crates/zenview-proto", "crates/zenview-host", "crates/zenview-client"]
+members = ["crates/zenview-link", "crates/zenview-ui", "crates/zenview-app", "crates/zenview-proto", "crates/zenview-host", "crates/zenview-client"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.91"
 publish = false
 
 [profile.release]

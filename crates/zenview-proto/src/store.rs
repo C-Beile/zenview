@@ -113,14 +113,14 @@ pub fn valid_label(s: &str) -> bool {
     !t.is_empty() && t.chars().count() <= 32 && !t.chars().any(|c| c.is_control())
 }
 
-fn encode_private(raw: &[u8; 32]) -> (String, bool) {
+pub fn encode_private(raw: &[u8; 32]) -> (String, bool) {
     match crate::protect::protect(raw) {
         Ok(b) => (format!("dpapi:{}", B64.encode(b)), true),
         Err(_) => (hex::encode(raw), false),
     }
 }
 
-fn decode_private(s: &str) -> Result<([u8; 32], bool)> {
+pub fn decode_private(s: &str) -> Result<([u8; 32], bool)> {
     if let Some(b) = s.strip_prefix("dpapi:") {
         let blob = B64.decode(b).map_err(|e| Error::Config(e.to_string()))?;
         let raw = crate::protect::unprotect(&blob)?;

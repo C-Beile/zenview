@@ -79,7 +79,7 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
     <h2>Neuen Host koppeln</h2>
     <p class="sub">Der Besitzer des Hosts erstellt unter „Hosten“ eine persönliche Einladung für dich und nennt dir Adresse und PIN.</p>
     <div class="row">
-      <input type="text" id="pair-addr" placeholder="Adresse, z. B. 192.168.1.20 oder pc.beispiel.de:47990" style="flex:2;min-width:220px">
+      <input type="text" id="pair-addr" placeholder="Adresse: zv:… (Zenview-Netz) oder IP:Port" style="flex:2;min-width:220px">
       <input type="text" id="pair-pin" placeholder="PIN (6 Ziffern)" maxlength="6" inputmode="numeric" style="width:150px">
       <button class="btn" id="pair-go">Koppeln</button>
     </div>
@@ -122,7 +122,7 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
         <div><div>Einladung für <b id="inv-for"></b></div>
           <div class="small muted">noch <span id="inv-left"></span> s · <span id="inv-att"></span> Versuche übrig</div>
           <div class="small" style="margin-top:6px">Adresse für den Freund (je nachdem, wo er ist):<div id="inv-addr"></div></div></div>
-        <div class="grow"></div><button class="btn sec" id="inv-cancel">Abbrechen</button></div>
+        <div class="grow"></div><div class="row"><button class="btn sec" id="inv-copy">Einladung kopieren</button><button class="btn sec" id="inv-cancel">Abbrechen</button></div></div>
     </div>
   </div>
   <div class="card">
@@ -153,14 +153,14 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
     <ul class="plain"><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> Maus fangen / lösen (Spielmodus)</li><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> Vollbild</li><li><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd> Verbindung trennen</li></ul>
     <h3>Sicherheit</h3>
     <ul class="plain">
-      <li>Jede Sitzung ist Ende-zu-Ende verschlüsselt (Noise IK, ChaCha20-Poly1305). Es gibt keinen Server dazwischen.</li>
+      <li>Jede Sitzung ist Ende-zu-Ende verschlüsselt (Noise IK, ChaCha20-Poly1305). Im Zenview-Netz können Relay-Server nur verschlüsselte Pakete sehen (sie erfahren IP-Adressen und die Zenview-Netz-Adresse).</li>
       <li>Nur gekoppelte Geräte kommen herein; jedes Gerät gehört genau einem Freund.</li>
       <li>Der Schlüssel eines Geräts ist per Windows-DPAPI an Gerät und Benutzerkonto gebunden.</li>
       <li>Während einer Verbindung zeigt der Host ein sichtbares Banner mit „Trennen“.</li>
       <li>Es ist immer nur eine Sitzung gleichzeitig aktiv.</li>
     </ul>
     <h3>Noch nicht enthalten</h3>
-    <ul class="plain"><li>Audio, Mikrofon, Webcam, mehrere (virtuelle) Monitore – kommen in späteren Etappen.</li><li>Internet-Verbindung über NAT: aktuell Port 47990 freigeben oder ein VPN (z. B. Tailscale) nutzen.</li><li>Automatische Suche im LAN: Adresse bitte manuell eingeben.</li></ul>
+    <ul class="plain"><li>Audio, Mikrofon, Webcam, mehrere (virtuelle) Monitore – kommen in späteren Etappen.</li><li>Zenview-Netz (Internet ohne Portfreigabe) ist neu und nur lokal getestet, nicht in echten Netzen mit CGNAT/Relay.</li><li>Automatische Suche im LAN: Adresse bitte manuell eingeben.</li></ul>
     <h3>Daten</h3><div class="small muted" id="cfgdir"></div>
   </div>
   <div class="card"><div class="row sp"><div><h2>Zenview beenden</h2><p class="sub" style="margin:0">Beendet auch das Hosten.</p></div><button class="btn bad" id="quit">Beenden</button></div></div>
@@ -237,6 +237,7 @@ function render(){
 function addrLines(){
   const s=S,r=s.reach,port=s.host_port,L=[];
   const row=(label,ip,note)=>`<div class="small"><span class="muted">${label}:</span> <b>${esc(ip)}:${port}</b>${note?` <span class="muted">${note}</span>`:""}</div>`;
+  if(s.link)L.push(`<div class="small"><span class="muted">Zenview-Netz (empfohlen, überall):</span> <b style="word-break:break-all">${esc(s.link.address)}</b> <button class="btn sec small" onclick="copyText(S.link.address)">Kopieren</button></div>`);
   if(r&&r.public_ip)L.push(row("Aus dem Internet",r.public_ip,r.upnp==="ok"?"(Router-Freigabe aktiv)":"(nur wenn Port im Router weitergeleitet ist)"));
   if(r&&r.tailscale_ip)L.push(row("Mit Tailscale",r.tailscale_ip,"(beide im selben Tailscale-Netz)"));
   const lan=(r&&r.lan_ip)||s.addresses[0];
@@ -247,13 +248,17 @@ function renderReach(){
   const s=S,r=s.reach,box=$("#reach-status");
   $("#reach-card").style.display=s.host_available?"block":"none";
   if(!r){box.innerHTML="";return}
+  const linkOk=s.link&&s.link.online;
   let dot="warn",msg="";
-  if(r.cgnat){dot="bad";msg=`<b>Dein Internetanschluss erlaubt keine eingehenden Verbindungen</b> (CGNAT/DS-Lite: dein Router hat nur die Adresse ${esc(r.external_ip)}). Portweiterleitung hilft hier nie. <b>Nutze Tailscale</b> (siehe unten).`}
+  const L=s.link;
+  if(L&&L.online){dot="on";msg=`<b>Zenview-Netz online.</b> Freunde können dich überall erreichen – auch ohne Router-Einstellungen, auch hinter CGNAT. Direkt (Hole-Punching) wenn möglich, sonst über einen Relay.`+(r.cgnat?` <span class="muted">(Dein Anschluss erlaubt keine direkten Verbindungen – das ist hier kein Problem.)</span>`:"")}
+  else if(L&&!L.online){dot="warn";msg=`Zenview-Netz startet … (braucht Internet; falls das lange dauert, blockiert eine Firewall oder ein Proxy die Verbindung).`}
+  else if(r.cgnat){dot="bad";msg=`<b>Dein Internetanschluss erlaubt keine eingehenden Verbindungen</b> (CGNAT/DS-Lite: dein Router hat nur die Adresse ${esc(r.external_ip)}). Portweiterleitung hilft hier nie. <b>Nutze Tailscale</b> (siehe unten).`}
   else if(r.upnp==="ok"){dot="on";msg=`<b>Bereit:</b> ${esc(r.detail)}. Freunde können sich über deine öffentliche Adresse verbinden.`}
   else if(r.upnp==="searching"){msg="Suche Router …"}
   else{dot=r.tailscale_ip?"on":"warn";msg=esc(r.detail||"Noch nicht geprüft.")}
   box.innerHTML=`<div><span class="dot ${dot}"></span>${msg}</div>`+
-    (r.tailscale_ip?`<div class="small" style="margin-top:6px"><span class="dot on"></span>Tailscale erkannt – damit klappt es auch hinter CGNAT.</div>`:`<details style="margin-top:8px" class="small" ${r.cgnat?"open":""}><summary class="muted" style="cursor:pointer">Geht nichts? So klappt es mit Tailscale (kostenlos, ohne Router-Einstellungen)</summary>
+    (r.tailscale_ip?`<div class="small" style="margin-top:6px"><span class="dot on"></span>Tailscale erkannt – damit klappt es auch hinter CGNAT.</div>`:`<details style="margin-top:8px" class="small" ${r.cgnat&&!linkOk?"open":""}><summary class="muted" style="cursor:pointer">Alternative: Tailscale (kostenloses VPN)</summary>
     <ol class="plain"><li>Du und dein Freund installiert <b>Tailscale</b> (tailscale.com/download) und meldet euch an.</li><li>Lade deinen Freund in dein Tailscale-Netz ein (Admin-Konsole → Users → Invite, oder „Share node“).</li><li>Starte Zenview neu – deine Tailscale-Adresse (100.x.y.z) erscheint hier. Dein Freund koppelt mit <b>dieser</b> Adresse.</li></ol></details>`);
   $("#reach-addrs").innerHTML=addrLines();
 }
@@ -284,7 +289,7 @@ function renderFriends(){
   });
 }
 
-const LABELS={monitor:"Monitor",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen"};
+const LABELS={monitor:"Monitor",fps:"Bildrate (FPS)",bitrate_mbps:"Bandbreite (Mbit/s)",resolution_height:"Auflösung (Höhe)",vsync:"VSync",fullscreen:"Vollbild",capture_mouse_on_connect:"Maus beim Start fangen",show_stats:"Statistik im Titel",hosting_enabled:"Verbindungen annehmen",upnp:"Router-Freigabe (UPnP)",link_enabled:"Zenview-Netz",relay_url:"Eigener Relay-Server",port:"Port",max_bitrate_mbps:"Max. Bandbreite",max_fps:"Max. Bildrate",fec_percent:"Fehlerkorrektur (%)",allow_input:"Tastatur/Maus erlauben",allow_gamepad:"Gamepad erlauben",confirm_new_devices:"Neue Geräte bestätigen"};
 function renderSettings(sel,list,path,host){
   const box=$(sel);
   if(box.contains(document.activeElement)&&document.activeElement.tagName==="INPUT"&&document.activeElement.type!=="checkbox")return;
@@ -303,6 +308,9 @@ $("#reach-retry").onclick=()=>act("reach/retry",{},"Router wird erneut gefragt �
 $("#reach-lookup").onclick=async()=>{if(!confirm("Zenview fragt jetzt api.ipify.org nach deiner öffentlichen IP-Adresse. Dabei erfährt dieser Dienst deine IP. Fortfahren?"))return;try{const r=await api("reach/lookup",{});toast("Deine öffentliche IP: "+r.ip);await refresh()}catch(e){toast(e.message,true)}};
 $("#host-on").onchange=e=>act("host/enable",{flag:e.target.checked});
 $("#inv-go").onclick=async()=>{const n=$("#inv-name").value.trim();if(!n)return toast("Bitte einen Namen eingeben",true);const r=await act("invite",{friend:n,ttl_s:+$("#inv-ttl").value});if(r)$("#inv-name").value=""};
+function copyText(t){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast("Kopiert"),()=>{const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Kopiert")}catch(e){toast("Kopieren nicht möglich",true)}a.remove()})}
+$("#inv-copy").onclick=()=>{const i=S.host.invite;if(!i)return;const r=S.reach,a=S.link?S.link.address:((r&&r.public_ip)||(r&&r.lan_ip)||S.addresses[0]||"")+":"+S.host_port;
+  copyText(`Zenview-Einladung von ${S.host.host_name}\nAdresse: ${a}\nPIN: ${i.pin}\n(PIN gilt ${Math.ceil(i.expires_in_s/60)} Min.; in Zenview: Verbinden → Neuen Host koppeln)`)};
 $("#inv-cancel").onclick=()=>act("invite/cancel",{});
 $("#pair-go").onclick=async()=>{
   const b=$("#pair-go");b.disabled=true;$("#pair-note").textContent="Koppeln … (der Host muss ggf. noch bestätigen, bis zu 60 s)";

@@ -10,7 +10,7 @@ use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zenview_proto::access::{AccessController, ApprovalMode};
 use zenview_proto::settings::HostSettings;
@@ -45,7 +45,7 @@ fn show_error(msg: &str) {
 }
 
 fn init_logging() {
-    let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
+    let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,iroh=warn,iroh_relay=warn,noq=warn,tracing=warn,netwatch=warn,portmapper=warn,swarm_discovery=warn,hickory_resolver=warn,hickory_proto=warn"));
     b.format_timestamp_millis();
     let _ = std::fs::create_dir_all(config_dir());
     let path = config_dir().join("zenview.log");
@@ -63,6 +63,7 @@ struct AppBackend {
     host: bool,
     quit_tx: Sender<()>,
     reach: Option<Arc<zenview_ui::reach::Reach>>,
+    link: Arc<Mutex<Option<Arc<zenview_link::Link>>>>,
 }
 
 impl zenview_ui::Backend for AppBackend {
@@ -90,6 +91,12 @@ impl zenview_ui::Backend for AppBackend {
     }
     fn reach(&self) -> Option<Arc<zenview_ui::reach::Reach>> {
         self.reach.clone()
+    }
+    fn link_info(&self) -> Option<serde_json::Value> {
+        let g = self.link.lock().unwrap();
+        let l = g.as_ref()?;
+        let st = l.status();
+        Some(serde_json::json!({ "address": l.address(), "online": st.relay.is_some(), "relay": st.relay }))
     }
     fn quit(&self) {
         let _ = self.quit_tx.send(());
@@ -133,6 +140,7 @@ fn main() {
     // Stream-Fenster / Kommandozeilen-Client
     #[cfg(windows)]
     if matches!(args.first().map(String::as_str), Some("connect" | "pair" | "devices" | "unpair" | "settings")) {
+        link_resolver(false);
         if let Err(e) = zenview_client::run_cli() {
             show_error(&format!("Verbindung fehlgeschlagen:\n\n{e:#}"));
             std::process::exit(1);
@@ -144,6 +152,16 @@ fn main() {
         show_error(&format!("Zenview konnte nicht starten:\n\n{e:#}"));
         std::process::exit(1);
     }
+}
+
+/// Hängt das Zenview-Netz (Adressen „zv:…“) an die Client-Namensauflösung, falls aktiviert.
+fn link_resolver(wait_for_host_link: bool) {
+    let hs = HostSettings::load().unwrap_or_default();
+    if !hs.link_enabled {
+        return;
+    }
+    let opts = zenview_link::LinkOptions { use_relays: true, relay_url: hs.relay_url.clone(), bind: None };
+    zenview_link::install_resolver(opts, if wait_for_host_link { Duration::from_secs(20) } else { Duration::ZERO });
 }
 
 fn run_app(args: &[String]) -> anyhow::Result<()> {
@@ -183,7 +201,29 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
             r.start();
         }
     }
-    let backend = Arc::new(AppBackend { port: hs.port, host: host_ok, quit_tx, reach: reach.clone() });
+    let link: Arc<Mutex<Option<Arc<zenview_link::Link>>>> = Arc::new(Mutex::new(None));
+    let backend = Arc::new(AppBackend { port: hs.port, host: host_ok, quit_tx, reach: reach.clone(), link: link.clone() });
+    link_resolver(true);
+    if hs.link_enabled {
+        // Zenview-Netz: feste Adresse dieses Hosts (Schlüssel an Gerät/Benutzer gebunden), im Hintergrund starten.
+        let (link, port, relay_url) = (link.clone(), hs.port, hs.relay_url.clone());
+        std::thread::Builder::new().name("link-start".into()).spawn(move || {
+            let secret = match zenview_link::load_or_create_secret(&config_dir(), "link.key") {
+                Ok(s) => s,
+                Err(e) => return log::error!("Zenview-Netz: Schlüssel: {e}"),
+            };
+            match zenview_link::Link::start(secret, zenview_link::LinkOptions { use_relays: true, relay_url, bind: None }) {
+                Ok(l) => {
+                    zenview_link::set_global(l.clone());
+                    if cfg!(windows) {
+                        l.serve(port);
+                    }
+                    *link.lock().unwrap() = Some(l);
+                }
+                Err(e) => log::error!("Zenview-Netz: {e}"),
+            }
+        })?;
+    }
     let running = zenview_ui::start(access.clone(), Store::load_or_create("client")?, backend, ui_port).map_err(|e| anyhow::anyhow!(e))?;
 
     std::fs::write(ui_json(), serde_json::to_vec(&UiInfo { port: running.port, token: running.token.clone(), pid: std::process::id() })?)?;

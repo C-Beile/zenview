@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 pub const SHARD_HEADER: usize = 20;
-/// Maximale Nutzlast pro Shard: 1150 + 20 (Header) + 13 + 16 (Medienpaket) = 1199 < 1200 Byte UDP.
-pub const SHARD_PAYLOAD: usize = 1150;
+/// Maximale Nutzlast pro Shard: 1000 + 20 (Header) + 13 + 16 (Medienpaket) = 1049 Byte; passt auch in QUIC-Datagramme (Zenview-Netz).
+pub const SHARD_PAYLOAD: usize = 1000;
 pub const FLAG_KEY: u8 = 1;
 /// Ab so vielen Datenshards wird auf FEC verzichtet (GF(256) erlaubt max. 255 Shards).
 const MAX_FEC_K: usize = 200;

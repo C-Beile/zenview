@@ -25,13 +25,23 @@ Hardware-Encoding (NVENC), Ende-zu-Ende-verschlüsselt, **portabel und ohne Admi
 | Banner am Host während der Verbindung mit „Trennen“ | implementiert, **ungetestet** |
 | Latenz-/FPS-/Bitraten-Anzeige | in der Fenstertitelzeile (Host / Netz≈RTT÷2 / Client getrennt) |
 | Internet-Zugang: automatische Router-Freigabe (UPnP), CGNAT-/Tailscale-Erkennung, passende Adresse für Freunde | implementiert, Berechnung getestet, **an echten Routern ungetestet**; hinter CGNAT hilft nur ein VPN (Tailscale) |
-| Ton, Mikrofon, Webcam, mehrere Monitore/Fenster, echtes NAT-Traversal (Hole-Punching), LAN-Suche | **noch nicht vorhanden** (Etappen 2–6) |
+| **Zenview-Netz**: Verbindung über das Internet ohne Portfreigabe, auch hinter CGNAT (QUIC, Hole-Punching, Relay-Fallback, Adresse `zv:…`) | implementiert; **lokal getestet** (Koppeln, Sitzung, UDP-Datagramme über die Brücke); **echtes Hole-Punching/Relay in realen Netzen ungetestet** |
+| Ton, Mikrofon, Webcam, mehrere Monitore/Fenster, LAN-Suche | **noch nicht vorhanden** (Etappen 2–6) |
 
 Bekannte Einschränkungen: nur H.264; nur IPv4-Host-Bind; Steuerkanal per TCP
 (Internet-Betrieb nur über Portweiterleitung oder VPN wie Tailscale); eine Sitzung gleichzeitig; Auflösungswechsel am Host
 beendet die Sitzung; Sperrbildschirm/UAC-Dialoge und Fenster mit Administratorrechten sind
 ohne Admin-Start des Hosts weder sichtbar noch bedienbar (Windows-Sicherheitsgrenze, UIPI);
 die Oberfläche braucht Microsoft Edge oder Chrome (sonst öffnet sie sich im Standardbrowser).
+
+## Internet ohne Portfreigabe (Zenview-Netz)
+
+Jeder Host hat eine feste Adresse `zv:<Schlüssel>` (Tab „Hosten“ → „Internet-Zugang“, mit Kopieren-Knopf; „Einladung kopieren“ liefert Adresse + PIN als Text).
+Der Freund gibt sie statt einer IP in „Verbinden → Neuen Host koppeln“ ein. Zenview versucht eine direkte Verbindung durch beide Router
+(Hole-Punching); klappt das nicht (z. B. CGNAT auf beiden Seiten), läuft der Datenstrom über einen Relay-Server. Der Relay sieht nur
+verschlüsselte Pakete, aber IP-Adressen und die `zv:`-Adresse. Standardmäßig werden die öffentlichen Relays von n0 (iroh) genutzt
+(kostenlos, ohne Garantie); eigener Relay: Einstellung `relay_url`. Abschaltbar: Einstellung `link_enabled`.
+Über einen Relay ist die Latenz höher als direkt. Ohne Internet am Host geht nur Direktverbindung im LAN.
 
 ## So funktioniert es mit mehreren Freunden
 
@@ -69,7 +79,7 @@ cargo build --release
 ```
 
 Ergebnis: `target\release\zenview.exe` (empfohlen), `zenview-host.exe`, `zenview-client.exe`.
-Tests (auch unter Linux): `cargo test -p zenview-proto -p zenview-ui`.
+Tests (auch unter Linux): `cargo test -p zenview-proto -p zenview-ui -p zenview-link`.
 CI baut außerdem `Zenview-portable.zip` als Artefakt.
 
 ## Testanleitung (Etappe 1)

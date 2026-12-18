@@ -1,11 +1,10 @@
-## Zenview v0.1.1 – Testversion (Etappe 1 + Oberfläche + Internet-Zugang)
+## Zenview v0.1.2 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
 
-**Neu in v0.1.1:** Tab „Hosten“ hat jetzt „Internet-Zugang“: Zenview versucht den Port automatisch im Router freizugeben (UPnP), erkennt CGNAT/DS-Lite (dann hilft nur Tailscale), erkennt Tailscale und zeigt für jede Situation die richtige Adresse für den Freund an. **Ungetestet an echten Routern.**
-
-
-**Das ist eine frühe Testversion. Die Bildübertragung wurde noch nie auf echter Hardware ausgeführt.**
-Capture, NVENC-Encoding, Decoder, Rendering, Maus/Tastatur-Eingabe, Gamepad und das Host-Banner sind nur
-kompiliert, nicht erprobt. Rechne mit Fehlern. Bitte melde sie (siehe unten).
+**Neu in v0.1.2: Zenview-Netz.** Verbindungen über das Internet **ohne Portfreigabe und ohne VPN**, auch hinter CGNAT/DS-Lite:
+Jeder Host hat eine Adresse `zv:…` (Tab „Hosten“ → „Internet-Zugang“). Der Freund gibt sie beim Koppeln statt einer IP ein.
+Zenview versucht eine direkte Verbindung (Hole-Punching), sonst läuft es über einen Relay (standardmäßig öffentliche n0-Relays; sie sehen nur
+verschlüsselte Pakete). **Lokal getestet, aber in echten Netzen noch nie ausprobiert – bitte testen und berichten.**
+Außerdem (v0.1.1): automatische Router-Freigabe per UPnP, CGNAT-/Tailscale-Erkennung.
 
 ### Starten (ohne Installation, ohne Admin)
 1. ZIP entpacken, `zenview.exe` starten (auf **Host** und **Client**).
@@ -22,7 +21,7 @@ Windows SmartScreen kann warnen, weil die EXE nicht signiert ist („Weitere Inf
 - Ein Monitor, Tastatur/Maus/Gamepad, Einstellungen
 
 ### Was fehlt
-Ton, Mikrofon, Webcam, mehrere/virtuelle Monitore, NAT-Traversal (Internet nur per Portweiterleitung oder VPN wie Tailscale), LAN-Suche.
+Ton, Mikrofon, Webcam, mehrere/virtuelle Monitore, LAN-Suche.
 
 ### Bitte melden
 Fehlermeldungen, `zenview-data\zenview.log` (neben der EXE), GPU-Modelle und die Werte aus der Titelzeile des Stream-Fensters.

@@ -11,3 +11,10 @@ Zenview enthält **keinen** Code aus Sunshine, Moonlight, Apollo oder Parsec (GP
 
 Zur Laufzeit optional (vom Nutzer installiert, nicht mitgeliefert): ViGEmBus (BSD-3-Clause) für virtuelle Gamepads.
 Vollständige Lizenzliste: `cargo install cargo-license && cargo license`.
+
+## Zenview-Netz (zenview-link)
+
+- [iroh](https://github.com/n0-computer/iroh) (MIT OR Apache-2.0): QUIC-Verbindungen per Schlüssel, Hole-Punching, Relay-Anbindung.
+  Standardmäßig werden die öffentlichen Relay- und Adress-Auskunftsserver von n0 (number 0) genutzt; sie sehen IP-Adressen und die
+  Zenview-Netz-Adresse, aber nur verschlüsselte Pakete. Eigener Relay-Server: Einstellung `relay_url`.
+- [tokio](https://github.com/tokio-rs/tokio) (MIT), [igd-next](https://github.com/dariusc93/rust-igd) (MIT) für UPnP.

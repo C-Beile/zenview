@@ -32,6 +32,10 @@ pub trait Backend: Send + Sync + 'static {
     fn reach(&self) -> Option<Arc<reach::Reach>> {
         None
     }
+    /// Zustand des Zenview-Netzes: {"address","online","relay"} oder None, wenn deaktiviert.
+    fn link_info(&self) -> Option<Value> {
+        None
+    }
     fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
     }
@@ -341,6 +345,7 @@ impl Ui {
             "host_port": self.backend.host_port(),
             "addresses": local_addresses(),
             "reach": self.backend.reach().map(|r| r.snapshot()),
+            "link": self.backend.link_info(),
             "host": snap,
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),

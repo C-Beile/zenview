@@ -143,11 +143,15 @@ pub struct HostSettings {
     pub confirm_new_devices: bool,
     /// Port im Router automatisch per UPnP freigeben (für Verbindungen aus dem Internet).
     pub upnp: bool,
+    /// Zenview-Netz: Verbindungen über NAT/CGNAT ohne Portfreigabe (Hole-Punching, Relay-Fallback).
+    pub link_enabled: bool,
+    /// Eigener Relay-Server (URL) statt der Standard-Relays; leer = Standard.
+    pub relay_url: String,
 }
 
 impl Default for HostSettings {
     fn default() -> Self {
-        HostSettings { hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true }
+        HostSettings { hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
     }
 }
 
@@ -182,6 +186,15 @@ impl HostSettings {
             "allow_gamepad" => self.allow_gamepad = parse_bool(v)?,
             "confirm_new_devices" => self.confirm_new_devices = parse_bool(v)?,
             "upnp" => self.upnp = parse_bool(v)?,
+            "link_enabled" => self.link_enabled = parse_bool(v)?,
+            "relay_url" => {
+                let v = v.trim();
+                let v = if v == "(Standard)" { "" } else { v };
+                if !v.is_empty() && !(v.starts_with("https://") || v.starts_with("http://")) {
+                    return Err(Error::Config("relay_url muss mit https:// beginnen (oder leer sein)".into()));
+                }
+                self.relay_url = v.to_string();
+            }
             _ => return Err(Error::Config(format!("unbekannte Einstellung '{key}'"))),
         }
         Ok(())
@@ -197,6 +210,8 @@ impl HostSettings {
             Entry { key: "fec_percent", value: self.fec_percent.to_string(), help: "Fehlerkorrektur in % (0..50); mehr = robuster bei Paketverlust, kostet Bandbreite" },
             Entry { key: "allow_input", value: b(self.allow_input), help: "Tastatur/Maus vom Client zulassen (aus = nur zuschauen)" },
             Entry { key: "allow_gamepad", value: b(self.allow_gamepad), help: "Gamepad vom Client zulassen" },
+            Entry { key: "link_enabled", value: b(self.link_enabled), help: "Zenview-Netz: Verbindungen über das Internet auch hinter CGNAT/Router ohne Portfreigabe (nutzt Relay-Server, die nur verschlüsselte Pakete sehen); wirkt nach Neustart" },
+            Entry { key: "relay_url", value: if self.relay_url.is_empty() { "(Standard)".into() } else { self.relay_url.clone() }, help: "eigener Relay-Server (https://…) statt der Standard-Relays; leer lassen für Standard; nach Neustart" },
             Entry { key: "upnp", value: b(self.upnp), help: "Port beim Start automatisch im Router freigeben (UPnP), damit Freunde aus dem Internet verbinden können; wirkt nach Neustart" },
             Entry { key: "confirm_new_devices", value: b(self.confirm_new_devices), help: "neue Geräte am Host bestätigen (empfohlen). Aus = jede Einladung mit richtiger PIN wird sofort zugelassen" },
         ]

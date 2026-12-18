@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p zenview-proto -p zenview-ui
+      - run: cargo test -p zenview-proto -p zenview-ui -p zenview-link
   windows-build:
     runs-on: windows-latest
     permissions:

@@ -17,6 +17,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
 zenview-ui = { version = "0.1.0", path = "../zenview-ui" }
+zenview-link = { version = "0.1.0", path = "../zenview-link" }
 
 [target."cfg(windows)".dependencies]
 zenview-host = { version = "0.1.0", path = "../zenview-host" }
