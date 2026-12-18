@@ -107,3 +107,23 @@ fn pair_connect_and_udp_through_link() {
     drop(conn);
     let _: Arc<Link> = client_link;
 }
+
+#[test]
+fn dead_host_server_is_reported_to_client() {
+    let cdir = tempfile::tempdir().unwrap();
+    // Port, auf dem niemand lauscht
+    let dead = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let hport = free_udp_port();
+    let host_link = Link::start(zenview_link::ephemeral_secret(), LinkOptions { use_relays: false, relay_url: String::new(), bind: Some(SocketAddr::from(([127, 0, 0, 1], hport))) }).unwrap();
+    host_link.serve(dead);
+    let cport = free_udp_port();
+    let client_link = Link::start(zenview_link::ephemeral_secret(), LinkOptions { use_relays: false, relay_url: String::new(), bind: Some(SocketAddr::from(([127, 0, 0, 1], cport))) }).unwrap();
+    let sa = client_link.dial(&format!("{}@127.0.0.1:{hport}", host_link.address())).unwrap();
+    // wie clientnet::pair: Preamble senden, dann SPAKE-Nachricht, dann die erste Antwort lesen
+    let mut c = std::net::TcpStream::connect(sa).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    zenview_proto::framing::write_preamble(&mut c, zenview_proto::framing::Mode::Pair).unwrap();
+    let e = zenview_proto::pairing::pair_initiator(&mut c, "123456", &zenview_proto::pairing::PeerInfo { public: [3; 32], name: "C".into() }).unwrap_err().to_string();
+    assert!(e.contains("Host-Server ist nicht gestartet"), "{e}");
+    let _ = cdir;
+}

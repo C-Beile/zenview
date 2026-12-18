@@ -36,6 +36,10 @@ pub trait Backend: Send + Sync + 'static {
     fn link_info(&self) -> Option<Value> {
         None
     }
+    /// Fehler beim Start des Host-Servers (z. B. Port belegt); None = läuft oder nicht verfügbar.
+    fn host_error(&self) -> Option<String> {
+        None
+    }
     fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
     }
@@ -346,6 +350,7 @@ impl Ui {
             "addresses": local_addresses(),
             "reach": self.backend.reach().map(|r| r.snapshot()),
             "link": self.backend.link_info(),
+            "host_error": self.backend.host_error(),
             "host": snap,
             "client": { "name": client.name(), "hosts": hosts },
             "client_settings": entries(cs.entries()),

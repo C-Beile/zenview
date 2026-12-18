@@ -1,6 +1,8 @@
-## Zenview v0.1.3 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
+## Zenview v0.1.4 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
 
-**Neu in v0.1.3:** Genaue Fehlermeldungen beim Koppeln (keine Einladung / abgelaufen / falsche PIN / am Host nicht zugelassen), Bereich „Letzte Ereignisse“ am Host, Einladungen standardmäßig 15 Minuten gültig, Bestätigung am Host 90 s statt 40 s.
+**Neu in v0.1.4:** Die Versionsnummer unter „Info“ stimmt jetzt (bisher zeigten alle Versionen „0.1.0“ – **beide Seiten bitte v0.1.4 nehmen und unter Info prüfen**). Ist der Standardport 47990 belegt (z. B. durch Sunshine), nimmt Zenview automatisch den nächsten freien. Läuft der Host-Server nicht, steht das rot im Tab „Hosten“, und der Client bekommt eine klare Meldung statt „Host hat nicht geantwortet“.
+
+**v0.1.3:** Genaue Fehlermeldungen beim Koppeln (keine Einladung / abgelaufen / falsche PIN / am Host nicht zugelassen), Bereich „Letzte Ereignisse“ am Host, Einladungen standardmäßig 15 Minuten gültig, Bestätigung am Host 90 s statt 40 s.
 
 **v0.1.2: Zenview-Netz.** Verbindungen über das Internet **ohne Portfreigabe und ohne VPN**, auch hinter CGNAT/DS-Lite:
 Jeder Host hat eine Adresse `zv:…` (Tab „Hosten“ → „Internet-Zugang“). Der Freund gibt sie beim Koppeln statt einer IP ein.

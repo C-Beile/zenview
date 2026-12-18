@@ -60,6 +60,7 @@ fn init_logging() {
 
 struct AppBackend {
     port: u16,
+    host_error: Arc<Mutex<Option<String>>>,
     host: bool,
     quit_tx: Sender<()>,
     reach: Option<Arc<zenview_ui::reach::Reach>>,
@@ -69,6 +70,9 @@ struct AppBackend {
 impl zenview_ui::Backend for AppBackend {
     fn host_available(&self) -> bool {
         self.host
+    }
+    fn host_error(&self) -> Option<String> {
+        self.host_error.lock().unwrap().clone()
     }
     fn host_port(&self) -> u16 {
         self.port
@@ -164,6 +168,16 @@ fn link_resolver(wait_for_host_link: bool) {
     zenview_link::install_resolver(opts, if wait_for_host_link { Duration::from_secs(20) } else { Duration::ZERO });
 }
 
+/// Erster freier Port ab `start` (TCP und UDP), damit ein belegter Standardport (z. B. durch Sunshine) nicht alles blockiert.
+fn pick_port(start: u16) -> u16 {
+    for p in start..start.saturating_add(10) {
+        if std::net::TcpListener::bind(("0.0.0.0", p)).is_ok() && std::net::UdpSocket::bind(("0.0.0.0", p)).is_ok() {
+            return p;
+        }
+    }
+    start
+}
+
 fn run_app(args: &[String]) -> anyhow::Result<()> {
     let no_window = args.iter().any(|a| a == "--no-window");
     let ui_port: u16 = std::env::var("ZENVIEW_UI_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -187,7 +201,14 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
-    let hs = HostSettings::load()?;
+    let mut hs = HostSettings::load()?;
+    if cfg!(windows) {
+        let wanted = hs.port;
+        hs.port = pick_port(wanted);
+        if hs.port != wanted {
+            log::warn!("Port {wanted} ist belegt, nutze stattdessen {}", hs.port);
+        }
+    }
     let mode = if hs.confirm_new_devices { ApprovalMode::Ask } else { ApprovalMode::Auto };
     let access = AccessController::new(Store::load_or_create("host")?, mode);
     access.set_hosting_enabled(hs.hosting_enabled);
@@ -202,7 +223,8 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
         }
     }
     let link: Arc<Mutex<Option<Arc<zenview_link::Link>>>> = Arc::new(Mutex::new(None));
-    let backend = Arc::new(AppBackend { port: hs.port, host: host_ok, quit_tx, reach: reach.clone(), link: link.clone() });
+    let host_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let backend = Arc::new(AppBackend { port: hs.port, host_error: host_error.clone(), host: host_ok, quit_tx, reach: reach.clone(), link: link.clone() });
     link_resolver(true);
     if hs.link_enabled {
         // Zenview-Netz: feste Adresse dieses Hosts (Schlüssel an Gerät/Benutzer gebunden), im Hintergrund starten.
@@ -243,6 +265,7 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
             Err(e) => {
                 // z. B. Port belegt – Oberfläche läuft trotzdem, Verbinden geht weiter.
                 log::error!("Host konnte nicht starten: {e:#}");
+                *host_error.lock().unwrap() = Some(format!("{e:#}"));
                 show_error(&format!("Hosten ist nicht möglich:\n\n{e:#}\n\nDie Oberfläche und das Verbinden zu anderen Hosts funktionieren weiterhin."));
             }
         }

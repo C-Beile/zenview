@@ -102,6 +102,7 @@ kbd{background:var(--bg);border:1px solid var(--line);border-bottom-width:2px;bo
       <label class="tog"><input type="checkbox" id="host-on"><span>Verbindungen annehmen</span></label>
     </div>
   </div>
+  <div class="card" id="host-error" style="display:none;border-color:var(--bad)"><h2><span class="dot bad"></span>Der Host-Server läuft nicht</h2><p class="sub" id="host-error-msg" style="margin:0"></p></div>
   <div class="card" id="reach-card">
     <div class="row sp"><h2>Internet-Zugang (Freunde in anderen Netzwerken)</h2>
       <div class="row"><button class="btn sec small" id="reach-retry">Erneut versuchen</button><button class="btn sec small" id="reach-lookup" title="Fragt api.ipify.org nach deiner öffentlichen IP – verrät sie diesem Dienst">Öffentliche IP ermitteln</button></div></div>
@@ -227,6 +228,7 @@ function render(){
   $("#host-title").textContent=h.host_name;
   $("#host-addr").innerHTML=`Port ${s.host_port} (TCP+UDP)`;
   renderReach();
+  $("#host-error").style.display=s.host_error?"block":"none";if(s.host_error)$("#host-error-msg").textContent=s.host_error+" – Freunde können sich deshalb NICHT verbinden.";
   if(document.activeElement!==$("#host-on"))$("#host-on").checked=h.hosting_enabled;
   $("#friend-names").innerHTML=h.friends.map(f=>`<option value="${esc(f.name)}">`).join("");
   const inv=h.invite;

@@ -261,8 +261,20 @@ async fn host_bridge(conn: Connection, port: u16) {
     let t3 = tokio::spawn(async move {
         while let Ok((send, recv)) = c2.accept_bi().await {
             tokio::spawn(async move {
-                if let Ok(tcp) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await {
-                    pipe(send, recv, tcp).await;
+                match TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await {
+                    Ok(tcp) => pipe(send, recv, tcp).await,
+                    Err(e) => {
+                        // Zenview-Netz steht, aber der Host-Server dahinter läuft nicht: dem Client den Grund melden.
+                        log::error!("Zenview-Netz: Host-Server auf Port {port} nicht erreichbar: {e}");
+                        let msg = format!("Zenview läuft dort, aber der Host-Server ist nicht gestartet ({e}). Am Host prüfen: Meldung „Hosten ist nicht möglich“, Port belegt?");
+                        let mut framed = Vec::new();
+                        let mut body = zenview_proto::pairing::ERR_PREFIX.to_vec();
+                        body.extend_from_slice(msg.as_bytes());
+                        let _ = zenview_proto::framing::write_frame(&mut framed, &body);
+                        let mut send = send;
+                        let _ = send.write_all(&framed).await;
+                        let _ = send.finish();
+                    }
                 }
             });
         }
