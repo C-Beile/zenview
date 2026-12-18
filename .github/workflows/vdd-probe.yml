@@ -37,3 +37,16 @@ jobs:
           foreach ($i in Get-ChildItem vdd/x -Recurse -Filter *.xml) { Write-Host "=== $($i.FullName)"; Get-Content $i.FullName | Select-Object -First 40 }
           Get-ChildItem Cert:\LocalMachine\TrustedPublisher | Select-Object -First 5 | Format-Table Subject
           Write-Host ("Windows: " + [System.Environment]::OSVersion.VersionString)
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Einrichten, virtuelle Monitore anlegen, entfernen
+        shell: pwsh
+        run: |
+          $env:ZENVIEW_VDD_DIR = (Resolve-Path vdd/x).Path
+          Write-Host "Admin: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+          Get-CimInstance Win32_VideoController | Format-Table Name, Status
+          cargo test -p zenview-vdd --test e2e -- --ignored --nocapture
+          Write-Host "--- Ereignisse ---"
+          Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'Kernel-PnP|UserModeDriverFramework|WUDF|DriverFrameworks' } | Select-Object -First 15 | Format-List TimeCreated, ProviderName, Id, Message
+          if (Test-Path C:\VirtualDisplayDriver) { Get-ChildItem C:\VirtualDisplayDriver -Recurse | Format-Table FullName }
+          pnputil /enum-devices /class Display
+          pnputil /enum-drivers | Select-String -Context 0,6 "MttVDD|MikeTheTech"

@@ -1,0 +1,13 @@
+[package]
+name = "zenview-vdd"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+description = "Zenview: virtuelle Monitore (Steuerung des signierten Virtual-Display-Driver, MIT) – Einstellungen, Installation, Befehle"
+
+[dependencies]
+anyhow = "1.0.105"
+log = "0.4.35"
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_Security", "Win32_Storage_FileSystem"] }
