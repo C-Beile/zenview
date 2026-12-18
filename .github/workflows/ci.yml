@@ -21,6 +21,8 @@ jobs:
           $tag = (Get-Content RELEASE_TAG | Select-Object -First 1).Trim()
           if ("v$v" -ne $tag) { Write-Host "FEHLER: Cargo.toml version=$v, RELEASE_TAG=$tag (beides gleichzeitig erhöhen)"; exit 1 }
       - run: cargo build --release --workspace
+      - name: Windows-Unit-Tests (Host)
+        run: cargo test -p zenview-host --lib
       - name: Prüfung - keine Admin-Anforderung, keine Laufzeit-DLLs
         shell: pwsh
         run: |

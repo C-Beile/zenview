@@ -200,7 +200,7 @@ impl Encoder {
             pic.inputTimeStamp = self.frame_idx as u64;
             pic.frameIdx = self.frame_idx;
             if force_idr || self.frame_idx == 0 {
-                pic.encodePicFlags = (NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_FORCEIDR as u32) | (NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_OUTPUT_SPSPPS as u32);
+                pic.encodePicFlags = (NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_FORCEIDR.0 as u32) | (NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_OUTPUT_SPSPPS.0 as u32);
             }
             self.frame_idx = self.frame_idx.wrapping_add(1);
 

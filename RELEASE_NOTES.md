@@ -1,6 +1,8 @@
-## Zenview v0.1.5 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
+## Zenview v0.1.6 – Testversion (Etappe 1 + Oberfläche + Zenview-Netz)
 
-**Neu in v0.1.5 (Diagnose für „Verbinden geht nicht“):** Scheitert der Aufbau von Bildaufnahme/Encoder am Host, bekommt der Client jetzt den genauen Grund („Host-Fehler: NVENC-Encoder konnte nicht gestartet werden …“) und der Host zeigt ihn unter „Letzte Ereignisse“. Abstürze (Panik oder Windows-Ausnahme) werden in `zenview-data\zenview.log` protokolliert, bei Panik erscheint ein Fenster. Jeder Schritt des Sitzungsaufbaus steht im Log.
+**Neu in v0.1.6: Absturz beim Verbinden behoben** (Fehler beim Start des NVENC-Encoders: „attempted to zero-initialize type NV_ENC_PRESET_CONFIG“). Gefunden über das Log von v0.1.5. Der Encoder-Start wurde noch nie auf echter Hardware vollständig durchlaufen – es kann der nächste Fehler folgen; bitte `zenview-data\zenview.log` schicken.
+
+**v0.1.5 (Diagnose für „Verbinden geht nicht“):** Scheitert der Aufbau von Bildaufnahme/Encoder am Host, bekommt der Client jetzt den genauen Grund („Host-Fehler: NVENC-Encoder konnte nicht gestartet werden …“) und der Host zeigt ihn unter „Letzte Ereignisse“. Abstürze (Panik oder Windows-Ausnahme) werden in `zenview-data\zenview.log` protokolliert, bei Panik erscheint ein Fenster. Jeder Schritt des Sitzungsaufbaus steht im Log.
 
 **v0.1.4:** Die Versionsnummer unter „Info“ stimmt jetzt (bisher zeigten alle Versionen „0.1.0“ – **beide Seiten bitte v0.1.4 nehmen und unter Info prüfen**). Ist der Standardport 47990 belegt (z. B. durch Sunshine), nimmt Zenview automatisch den nächsten freien. Läuft der Host-Server nicht, steht das rot im Tab „Hosten“, und der Client bekommt eine klare Meldung statt „Host hat nicht geantwortet“.
 
