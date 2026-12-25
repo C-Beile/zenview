@@ -101,6 +101,21 @@ pub struct CursorShape {
     pub bgra: Vec<u8>,
 }
 
+/// Ein Stück Text aus der Zwischenablage (siehe `clipboard`).
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct ClipPart {
+    pub first: bool,
+    pub last: bool,
+    pub data: Vec<u8>,
+}
+
+// Inhalt der Zwischenablage nie versehentlich ins Log schreiben.
+impl std::fmt::Debug for ClipPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ClipPart({} Bytes)", self.data.len())
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum ClientMsg {
     Hello(ClientHello),
@@ -113,6 +128,8 @@ pub enum ClientMsg {
     /// Den zuletzt angelegten virtuellen Monitor entfernen.
     VdisplayRemove,
     Bye,
+    /// Zwischenablage (nur, wenn `FEATURE_CLIP` ausgehandelt ist). Neue Nachrichten immer hinten anfügen.
+    Clip(ClipPart),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -128,4 +145,9 @@ pub enum HostMsg {
     /// Antwort auf `VdisplayAdd`/`VdisplayRemove`: ok oder Grund der Ablehnung.
     VdisplayResult { ok: bool, note: String },
     Bye(String),
+    /// Zwischenablage (nur, wenn `FEATURE_CLIP` ausgehandelt ist).
+    Clip(ClipPart),
+    /// Der Stream muss neu aufgebaut werden (z. B. Auflösung geändert): der Client verbindet sich selbst neu.
+    /// Nur, wenn der Client `FEATURE_RESTART` gewünscht hat, sonst `Bye`.
+    Restart(String),
 }

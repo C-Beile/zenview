@@ -3,7 +3,7 @@ name = "zenview-audio"
 version.workspace = true
 publish.workspace = true
 edition.workspace = true
-description = "Zenview: Ton-Aufnahme/Wiedergabe über WASAPI (Windows, ohne Treiber, ohne Adminrechte)"
+description = "Zenview: Ton-Aufnahme/Wiedergabe über WASAPI (Windows) bzw. CoreAudio/ScreenCaptureKit (macOS), ohne Treiber und Adminrechte"
 
 [dependencies]
 anyhow = "1.0.105"
@@ -12,3 +12,10 @@ zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
 
 [target."cfg(windows)".dependencies]
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_Devices_FunctionDiscovery", "Win32_System_Variant"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal = "0.18"
+objc2-core-media = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
+zenview-sck = { version = "0.1.0", path = "../zenview-sck" }

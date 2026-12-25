@@ -70,6 +70,12 @@ pub struct ClientSettings {
     /// Immersiv: Maus bleibt im Fenster gefangen (wechselt nur per Übergabe zwischen Monitor-Fenstern)
     /// und Windows-Taste, Alt+Tab, Alt+Esc, Strg+Esc, Alt+F4 gehen an den Host statt an diesen PC.
     pub immersive: bool,
+    /// Text-Zwischenablage mit dem Host abgleichen.
+    pub clipboard: bool,
+    /// Nach einem Verbindungsabbruch automatisch neu verbinden.
+    pub reconnect: bool,
+    /// Nur Mac: Cmd wirkt am Host wie Strg (Cmd+C kopiert), Ctrl wie die Windows-Taste.
+    pub cmd_as_ctrl: bool,
     /// Latenz-/FPS-Anzeige in der Titelzeile.
     pub show_stats: bool,
     /// Ton des Hosts hier abspielen.
@@ -90,7 +96,7 @@ pub struct ClientSettings {
 
 impl Default for ClientSettings {
     fn default() -> Self {
-        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, immersive: false, show_stats: true, audio: true, volume: 100, mic: false, mic_device: String::new(), audio_device: String::new(), camera: false, camera_device: String::new() }
+        ClientSettings { monitor: 0, fps: 60, bitrate_mbps: 30, resolution_height: 0, vsync: false, fullscreen: false, capture_mouse_on_connect: false, immersive: false, clipboard: true, reconnect: true, cmd_as_ctrl: false, show_stats: true, audio: true, volume: 100, mic: false, mic_device: String::new(), audio_device: String::new(), camera: false, camera_device: String::new() }
     }
 }
 
@@ -126,6 +132,9 @@ impl ClientSettings {
             "fullscreen" => self.fullscreen = parse_bool(v)?,
             "capture_mouse_on_connect" => self.capture_mouse_on_connect = parse_bool(v)?,
             "immersive" => self.immersive = parse_bool(v)?,
+            "clipboard" => self.clipboard = parse_bool(v)?,
+            "reconnect" => self.reconnect = parse_bool(v)?,
+            "cmd_as_ctrl" => self.cmd_as_ctrl = parse_bool(v)?,
             "show_stats" => self.show_stats = parse_bool(v)?,
             "audio" => self.audio = parse_bool(v)?,
             "volume" => self.volume = parse_num(v, 0, 100)?,
@@ -151,6 +160,9 @@ impl ClientSettings {
             Entry { key: "fullscreen", value: b(self.fullscreen), help: "im Vollbild starten" },
             Entry { key: "capture_mouse_on_connect", value: b(self.capture_mouse_on_connect), help: "Maus beim Verbinden fangen (Spielmodus, relative Bewegung)" },
             Entry { key: "immersive", value: b(self.immersive), help: "Immersiv: Maus bleibt gefangen, Windows-Taste/Alt+Tab/Alt+F4 wirken am Host statt an diesem PC. Verlassen: Strg+Alt+I oder Strg+Alt+M" },
+            Entry { key: "clipboard", value: b(self.clipboard), help: "Kopierten Text zwischen beiden Computern abgleichen (nur Text, nur solange das Stream-Fenster offen ist)" },
+            Entry { key: "reconnect", value: b(self.reconnect), help: "Bricht die Verbindung ab, versucht Zenview es bis zu einer Minute lang selbst erneut" },
+            Entry { key: "cmd_as_ctrl", value: b(self.cmd_as_ctrl), help: "Nur am Mac: Cmd wirkt am Host wie Strg (Cmd+C kopiert), Ctrl wie die Windows-Taste" },
             Entry { key: "show_stats", value: b(self.show_stats), help: "Latenz/FPS/Bitrate in der Titelzeile anzeigen" },
             Entry { key: "audio", value: b(self.audio), help: "Ton des Host-PCs hier abspielen" },
             Entry { key: "volume", value: self.volume.to_string(), help: "Lautstärke des Host-Tons (0..100)" },
@@ -206,11 +218,17 @@ pub struct HostSettings {
     pub autostart: bool,
     /// Beim automatischen Start kein Fenster öffnen, nur das Tray-Symbol zeigen.
     pub start_hidden: bool,
+    /// Text-Zwischenablage mit verbundenen Geräten abgleichen.
+    pub allow_clipboard: bool,
+    /// Im eigenen Netzwerk gefunden werden (Name und Port, kein Zugang).
+    pub discoverable: bool,
+    /// Computer nicht schlafen lassen, solange Zenview läuft.
+    pub keep_awake: bool,
 }
 
 impl Default for HostSettings {
     fn default() -> Self {
-        HostSettings { tray: true, autostart: false, start_hidden: true, vdisplay: "fragen".into(), allow_camera: true, allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
+        HostSettings { allow_clipboard: true, discoverable: true, keep_awake: false, tray: true, autostart: false, start_hidden: true, vdisplay: "fragen".into(), allow_camera: true, allow_audio: true, allow_mic: true, mic_output: String::new(), hosting_enabled: true, port: crate::DEFAULT_PORT, max_bitrate_mbps: 100, max_fps: 144, fec_percent: 10, allow_input: true, allow_gamepad: true, confirm_new_devices: true, upnp: true, link_enabled: true, relay_url: String::new() }
     }
 }
 
@@ -255,7 +273,10 @@ impl HostSettings {
             "allow_audio" => self.allow_audio = parse_bool(v)?,
             "allow_mic" => self.allow_mic = parse_bool(v)?,
             "allow_camera" => self.allow_camera = parse_bool(v)?,
-"mic_output" => self.mic_output = device_name(v),
+            "allow_clipboard" => self.allow_clipboard = parse_bool(v)?,
+            "discoverable" => self.discoverable = parse_bool(v)?,
+            "keep_awake" => self.keep_awake = parse_bool(v)?,
+            "mic_output" => self.mic_output = device_name(v),
             "vdisplay" => {
                 let v = v.trim().to_lowercase();
                 if !matches!(v.as_str(), "aus" | "fragen" | "erlauben") {
@@ -290,6 +311,9 @@ impl HostSettings {
             Entry { key: "allow_input", value: b(self.allow_input), help: "Tastatur/Maus vom Client zulassen (aus = nur zuschauen)" },
             Entry { key: "allow_gamepad", value: b(self.allow_gamepad), help: "Gamepad vom Client zulassen" },
             Entry { key: "allow_audio", value: b(self.allow_audio), help: "Ton dieses PCs an den Client senden" },
+            Entry { key: "allow_clipboard", value: b(self.allow_clipboard), help: "Kopierten Text mit dem verbundenen Gerät abgleichen (nur Text; Einträge, die Passwortmanager als geheim markieren, nie)" },
+            Entry { key: "discoverable", value: b(self.discoverable), help: "Im eigenen Netzwerk automatisch gefunden werden (zeigt nur Name und Port, gibt keinen Zugang)" },
+            Entry { key: "keep_awake", value: b(self.keep_awake), help: "Computer nicht in den Ruhezustand gehen lassen, solange Zenview läuft (sonst ist er im Schlaf nicht erreichbar)" },
             Entry { key: "allow_camera", value: b(self.allow_camera), help: "Kamera des Clients annehmen (erscheint als virtuelle Kamera „Zenview Kamera“; nur während einer Verbindung)" },
             Entry { key: "allow_mic", value: b(self.allow_mic), help: "Mikrofon des Clients annehmen (nur wenn der Client es einschaltet)" },
             Entry { key: "vdisplay", value: self.vdisplay.clone(), help: "Gäste dürfen virtuelle Monitore anlegen: aus / fragen (jedes Mal am Host bestätigen) / erlauben. Braucht den einmalig eingerichteten Treiber" },

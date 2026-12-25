@@ -1,43 +1,35 @@
 //! Host-Server: nimmt Verbindungen an (Koppeln/Sitzung), streamt einen Monitor.
 
-use crate::banner::Banner;
 use crate::camhub::{self, CamHub, CamLease};
-use crate::gfx::{self, Acquired, Capture, CursorUpdate, ToNv12};
-use crate::input::Injector;
-use crate::nvenc::Encoder;
+use crate::platform::{self, Awake, Banner, Injector, VideoSource};
+use crate::{CursorUpdate, VideoParams};
 use anyhow::{anyhow, Context, Result};
-use zenview_proto::control::*;
-use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_MIC, FEATURE_VDISPLAY};
-use zenview_proto::media::{MediaCrypto, KIND_AUDIO, KIND_CAM, KIND_HELLO, KIND_MIC, KIND_VIDEO};
-use zenview_proto::session::*;
-use zenview_proto::access::AccessController;
-use zenview_proto::hostnet::{self, Accepted, Admitted};
-use zenview_proto::video;
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE};
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use zenview_proto::access::AccessController;
+use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
+use zenview_proto::clipboard::ClipSync;
+use zenview_proto::control::*;
+use zenview_proto::hostnet::{self, Accepted, Admitted};
+use zenview_proto::media::{MediaCrypto, KIND_AUDIO, KIND_CAM, KIND_HELLO, KIND_MIC, KIND_VIDEO};
+use zenview_proto::session::*;
+use zenview_proto::settings::HostSettings;
+use zenview_proto::video;
 
 struct Prepared {
-    monitors: Vec<gfx::Monitor>,
+    monitors: Vec<MonitorInfo>,
     idx: usize,
-    w: u32,
-    h: u32,
-    fps: u32,
-    bitrate: u32,
-    dev: windows::Win32::Graphics::Direct3D11::ID3D11Device,
-    ctx: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
-    bgra: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
-    conv: ToNv12,
-    encoder: Encoder,
+    params: VideoParams,
+    source: VideoSource,
 }
 
 pub struct Config {
     pub port: u16,
-    pub parity_pct: u8,
-    pub settings: zenview_proto::settings::HostSettings,
+    /// Überschreibt die Einstellung `fec_percent` (Kommandozeile).
+    pub parity_override: Option<u8>,
+    pub settings: HostSettings,
 }
 
 /// Pro Sitzung am gemeinsamen UDP-Socket: wer sind wir, wohin senden wir, was wurde angefordert.
@@ -198,37 +190,25 @@ impl Server {
         }
     }
 
-    fn prepare(&self, hello: &ClientHello) -> Result<Prepared> {
+    /// Aktuelle Einstellungen: Änderungen in der Oberfläche gelten ab der nächsten Verbindung, ohne Neustart.
+    fn settings(&self) -> HostSettings {
+        HostSettings::load().unwrap_or_else(|_| self.cfg.settings.clone())
+    }
+
+    fn prepare(&self, hello: &ClientHello, st: &HostSettings) -> Result<Prepared> {
         log::info!("Schritt: Monitore ermitteln");
-        let monitors = gfx::enumerate_monitors().context("Monitore konnten nicht ermittelt werden")?;
+        let monitors = platform::monitors().context("Monitore konnten nicht ermittelt werden")?;
         if monitors.is_empty() {
             return Err(anyhow!("Es wurde kein Monitor gefunden"));
         }
         let idx = hello.monitor as usize;
-        let mon = monitors.get(idx).ok_or_else(|| anyhow!("Monitor {} existiert nicht (vorhanden: {})", hello.monitor, monitors.len()))?;
-        log::info!("Monitor {idx}: {} {}x{} @ {} Hz", mon.name, mon.width(), mon.height(), mon.refresh_hz);
-        let st = &self.cfg.settings;
-        // Zielauflösung: nie hochskalieren, Seitenverhältnis bleibt, NV12 braucht gerade Maße.
-        let (nw, nh) = (mon.width(), mon.height());
-        let (w, h) = if hello.target_height >= 240 && hello.target_height < nh {
-            let h = hello.target_height & !1;
-            (((nw as u64 * h as u64 / nh as u64) as u32) & !1, h)
-        } else {
-            (nw & !1, nh & !1)
-        };
-        let fps = (hello.max_fps as u32).clamp(10, st.max_fps as u32);
-        let bitrate = hello.bitrate_kbps.clamp(1_000, st.max_bitrate_mbps * 1000);
-
-        log::info!("Schritt: D3D11-Gerät auf dem Adapter des Monitors");
-        let (dev, ctx) = gfx::create_device(&mon.adapter).context("Grafikgerät (Direct3D 11) konnte nicht erstellt werden")?;
-        log::info!("Schritt: Capture-Textur");
-        let bgra = gfx::create_texture(&dev, mon.width(), mon.height(), DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET).context("Capture-Textur konnte nicht erstellt werden")?;
-        log::info!("Schritt: NV12-Konverter (VideoProcessor)");
-        let conv = ToNv12::new(&dev, &ctx, &bgra, mon.width(), mon.height(), w, h).context("Farbkonverter (D3D11 VideoProcessor) konnte nicht erstellt werden")?;
-        log::info!("Schritt: NVENC-Encoder");
-        let encoder = Encoder::new(&dev, &conv.nv12, w, h, fps, bitrate).context("NVENC-Encoder konnte nicht gestartet werden (NVIDIA-Grafikkarte und Treiber mind. 531.61 nötig; der Monitor muss an der NVIDIA-GPU hängen)")?;
+        let mon = monitors.get(idx).ok_or_else(|| anyhow!("Monitor {} existiert nicht (vorhanden: {})", idx + 1, monitors.len()))?;
+        log::info!("Monitor {idx}: {} {}x{} @ {} Hz", mon.name, mon.width, mon.height, mon.refresh_hz);
+        let (width, height) = target_size(platform::capture_size(mon), hello.target_height);
+        let params = VideoParams { width, height, fps: (hello.max_fps as u32).clamp(10, st.max_fps as u32), bitrate_kbps: hello.bitrate_kbps.clamp(1_000, st.max_bitrate_mbps * 1000) };
+        let source = VideoSource::open(mon, params)?;
         log::info!("Aufbau fertig");
-        Ok(Prepared { monitors, idx, w, h, fps, bitrate, dev, ctx, bgra, conv, encoder })
+        Ok(Prepared { monitors, idx, params, source })
     }
 
     fn run_session(self: &Arc<Self>, stream: TcpStream, est: Established) -> Result<()> {
@@ -246,8 +226,11 @@ impl Server {
 
         // Aufbau von Capture/Konverter/Encoder. Schlägt ein Schritt fehl, erfährt der Client den Grund
         // (statt nur „keine Antwort“), und der Host protokolliert ihn.
-        let prep = self.prepare(&hello);
-        let Prepared { monitors, idx, w, h, fps, bitrate, dev, ctx, bgra, conv, encoder } = match prep {
+        let settings = self.settings();
+        let st = &settings;
+        // Schlafenden Bildschirm wecken und wach halten, solange jemand verbunden ist.
+        let _awake = Awake::new(true);
+        let Prepared { monitors, idx, params, source } = match self.prepare(&hello, st) {
             Ok(p) => p,
             Err(e) => {
                 let msg = format!("{e:#}");
@@ -257,7 +240,7 @@ impl Server {
             }
         };
         let mon = &monitors[idx];
-        let st = &self.cfg.settings;
+        let VideoParams { width: w, height: h, fps, bitrate_kbps: bitrate } = params;
 
         // Ton / Mikrofon: nur, was der Client wünscht UND der Host erlaubt (und technisch möglich ist).
         let mut feats = 0u32;
@@ -302,15 +285,16 @@ impl Server {
         match crate::vdisplay::offered(&st.vdisplay) {
             Ok(()) => feats |= FEATURE_VDISPLAY,
             // Nur erwähnen, wenn der Host es eingeschaltet hat, aber etwas fehlt – "aus" ist eine bewusste Wahl.
-            Err(why) if st.vdisplay != "aus" => notes.push(why),
+            Err(why) if st.vdisplay != "aus" && !why.is_empty() => notes.push(why),
             Err(_) => {}
         }
+        if hello.features & FEATURE_CLIP != 0 && st.allow_clipboard {
+            feats |= FEATURE_CLIP;
+        }
+        let can_restart = hello.features & FEATURE_RESTART != 0;
         let welcome = Welcome {
             host_name: self.access.host_name(),
-            monitors: monitors
-                .iter()
-                .map(|m| MonitorInfo { index: m.index, name: m.name.clone(), width: m.width(), height: m.height(), refresh_hz: m.refresh_hz, x: m.rect.left, y: m.rect.top, virt: m.virt })
-                .collect(),
+            monitors: monitors.clone(),
             stream: StreamInfo { monitor: mon.index, width: w, height: h, fps: fps as u8, bitrate_kbps: bitrate },
             features: feats,
             note: notes.join("; "),
@@ -319,7 +303,7 @@ impl Server {
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
 
         let banner = self.banner_acquire(peer_name.clone());
-        let mut injector = Injector::new(mon.rect, st.allow_input && auth.allow_input, st.allow_gamepad && auth.allow_gamepad);
+        let mut injector = Injector::new(mon, st.allow_input && auth.allow_input, st.allow_gamepad && auth.allow_gamepad);
         let crypto = Arc::new(MediaCrypto::new(&MediaKeys::derive(&est.handshake_hash), Role::Host));
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -382,7 +366,7 @@ impl Server {
             audio_threads.push(std::thread::Builder::new().name("cursor-pos".into()).spawn(move || {
                 let mut last = (i32::MIN, i32::MIN);
                 while !stop.load(Ordering::Relaxed) {
-                    if let Some(p) = gfx::cursor_pos() {
+                    if let Some(p) = platform::cursor_pos() {
                         if p != last {
                             last = p;
                             if tx.lock().unwrap().send(&HostMsg::CursorPos { x: p.0, y: p.1 }).is_err() {
@@ -395,18 +379,24 @@ impl Server {
             })?);
         }
 
+        // Zwischenablage: Änderungen am Host an den Client schicken (Empfang in der Steuerschleife)
+        let clip = Arc::new(Mutex::new(ClipSync::default()));
+        if feats & FEATURE_CLIP != 0 {
+            let (stop, tx, clip) = (stop.clone(), tx.clone(), clip.clone());
+            audio_threads.push(std::thread::Builder::new().name("clipboard".into()).spawn(move || {
+                zenview_clip::watch(&clip, &|| stop.load(Ordering::Relaxed), &|| true, &mut |p| tx.lock().unwrap().send(&HostMsg::Clip(p)).is_ok());
+            })?);
+        }
+
         // Video-Thread
         let video = {
             let ctx = VideoCtx {
-                dev, ctx, bgra, conv, encoder,
-                mon_index: mon.index, mon_size: (mon.width(), mon.height()),
-                fps, parity: self.cfg.parity_pct,
+                source, mon: mon.clone(), parity: self.cfg.parity_override.unwrap_or(st.fec_percent),
                 crypto: crypto.clone(), sock: self.udp.try_clone()?, usess: usess.clone(),
-                stop: stop.clone(), tx: tx.clone(),
+                stop: stop.clone(), tx: tx.clone(), can_restart,
             };
-            let mon = gfx::enumerate_monitors()?.swap_remove(mon.index as usize);
             std::thread::Builder::new().name("video".into()).spawn(move || {
-                if let Err(e) = video_loop(ctx, mon) {
+                if let Err(e) = video_loop(ctx) {
                     log::error!("Video-Thread beendet: {e:#}");
                 }
             })?
@@ -451,7 +441,7 @@ impl Server {
                 Ok(ClientMsg::VdisplayAdd { width, height, hz }) => {
                     last_msg = Instant::now();
                     if feats & FEATURE_VDISPLAY != 0 {
-                        crate::vdisplay::spawn(self.cfg.settings.vdisplay.clone(), peer_name.clone(), crate::vdisplay::Req::Add(zenview_vdd::Mode { width, height, hz }), self.access.clone(), tx.clone());
+                        crate::vdisplay::spawn(st.vdisplay.clone(), peer_name.clone(), crate::vdisplay::Req::Add(zenview_vdd::Mode { width, height, hz }), self.access.clone(), tx.clone());
                     } else {
                         tx.lock().unwrap().send(&HostMsg::VdisplayResult { ok: false, note: "Der Host bietet keine virtuellen Monitore an".into() })?;
                     }
@@ -459,9 +449,18 @@ impl Server {
                 Ok(ClientMsg::VdisplayRemove) => {
                     last_msg = Instant::now();
                     if feats & FEATURE_VDISPLAY != 0 {
-                        crate::vdisplay::spawn(self.cfg.settings.vdisplay.clone(), peer_name.clone(), crate::vdisplay::Req::Remove, self.access.clone(), tx.clone());
+                        crate::vdisplay::spawn(st.vdisplay.clone(), peer_name.clone(), crate::vdisplay::Req::Remove, self.access.clone(), tx.clone());
                     } else {
                         tx.lock().unwrap().send(&HostMsg::VdisplayResult { ok: false, note: "Der Host bietet keine virtuellen Monitore an".into() })?;
+                    }
+                }
+                Ok(ClientMsg::Clip(p)) => {
+                    last_msg = Instant::now();
+                    if feats & FEATURE_CLIP != 0 {
+                        let text = clip.lock().unwrap().remote(p);
+                        if let Some(t) = text {
+                            zenview_clip::set_text(&t);
+                        }
                     }
                 }
                 Ok(ClientMsg::Bye) => break Ok(()),
@@ -489,136 +488,133 @@ impl Server {
     }
 }
 
+/// Zielauflösung: nie hochskalieren, Seitenverhältnis bleibt, NV12 braucht gerade Maße.
+fn target_size((nw, nh): (u32, u32), want_h: u32) -> (u32, u32) {
+    if want_h >= 240 && want_h < nh {
+        let h = want_h & !1;
+        (((nw as u64 * h as u64 / nh as u64) as u32) & !1, h)
+    } else {
+        (nw & !1, nh & !1)
+    }
+}
+
+/// Eine Steuernachricht fasst 65 kB; übergroße Zeiger (Bedienungshilfen, 4K) werden verkleinert statt verworfen.
+fn fit_cursor(mut c: CursorShape) -> CursorShape {
+    while c.width * c.height * 4 > 60_000 {
+        let (w, h) = (c.width / 2, c.height / 2);
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * 2 * c.width + x * 2) * 4) as usize;
+                out.extend_from_slice(&c.bgra[i..i + 4]);
+            }
+        }
+        c = CursorShape { width: w, height: h, hot_x: c.hot_x / 2, hot_y: c.hot_y / 2, bgra: out };
+    }
+    c
+}
+
 struct VideoCtx {
-    dev: windows::Win32::Graphics::Direct3D11::ID3D11Device,
-    ctx: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
-    bgra: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
-    conv: ToNv12,
-    encoder: Encoder,
-    mon_index: u8,
-    mon_size: (u32, u32),
-    fps: u32,
+    source: VideoSource,
+    mon: MonitorInfo,
     parity: u8,
     crypto: Arc<MediaCrypto>,
     sock: UdpSocket,
     usess: Arc<UdpSession>,
     stop: Arc<AtomicBool>,
     tx: Arc<Mutex<SecureSender>>,
+    can_restart: bool,
 }
-unsafe impl Send for VideoCtx {}
 
-fn video_loop(mut v: VideoCtx, mon: gfx::Monitor) -> Result<()> {
-    let mut capture: Option<Capture> = None;
-    let interval = Duration::from_micros(1_000_000 / v.fps as u64);
-    let mut next_slot = Instant::now();
-    let mut dirty = false;
-    let mut captured_at = Instant::now();
-    let seq = AtomicU64::new(1);
+fn video_loop(mut v: VideoCtx) -> Result<()> {
+    let mut seq = 0u64;
     let mut frame_id = 0u32;
-    let mut have_any = false;
     let mut last_res_check = Instant::now();
 
     // Statistik
     let mut stat_t = Instant::now();
-    let (mut stat_frames, mut stat_bytes, mut stat_enc_us) = (0u32, 0usize, 0u128);
+    let (mut stat_frames, mut stat_bytes, mut stat_enc_us) = (0u32, 0usize, 0u64);
 
     while !v.stop.load(Ordering::Relaxed) {
-        // Duplication (neu) aufbauen, falls nötig.
-        if capture.is_none() {
-            match Capture::new(&mon, &v.dev) {
-                Ok(c) => capture = Some(c),
-                Err(e) => {
-                    log::debug!("Capture noch nicht möglich: {e:#}");
-                    std::thread::sleep(Duration::from_millis(250));
-                    continue;
-                }
-            }
-        }
-        // Auflösung geändert? → Sitzung beenden (Etappe 1 unterstützt keinen Wechsel mitten im Stream).
+        // Auflösung geändert? → Stream neu aufbauen (der Client verbindet sich selbst neu).
         if last_res_check.elapsed() >= Duration::from_secs(1) {
             last_res_check = Instant::now();
-            if let Ok(cur) = gfx::enumerate_monitors() {
-              if let Some(m) = cur.get(v.mon_index as usize) {
-                if (m.width(), m.height()) != v.mon_size {
-                    let _ = v.tx.lock().unwrap().send(&HostMsg::Bye("Auflösung am Host wurde geändert – bitte neu verbinden".into()));
+            if let Some(m) = platform::monitors().ok().and_then(|l| l.into_iter().find(|m| m.index == v.mon.index)) {
+                if (m.width, m.height) != (v.mon.width, v.mon.height) {
+                    let msg = if v.can_restart { HostMsg::Restart("Auflösung am Host geändert".into()) } else { HostMsg::Bye("Auflösung am Host wurde geändert – bitte neu verbinden".into()) };
+                    let _ = v.tx.lock().unwrap().send(&msg);
+                    std::thread::sleep(Duration::from_millis(300)); // dem Client Zeit geben, die Nachricht zu lesen
                     return Err(anyhow!("Auflösung geändert"));
                 }
-              }
             }
         }
 
         let mut cu = CursorUpdate::default();
-        let cap = capture.as_mut().unwrap();
-        match cap.acquire(4, &v.bgra, &v.ctx, &mut cu) {
-            Acquired::Frame => {
-                dirty = true;
-                captured_at = Instant::now();
-            }
-            Acquired::Lost => {
-                capture = None;
-                continue;
-            }
-            Acquired::CursorOnly | Acquired::Timeout => {}
+        let force = v.usess.want_idr.load(Ordering::SeqCst);
+        let client = *v.usess.addr.lock().unwrap();
+        // Vor dem Codieren zurücksetzen: eine Anforderung, die währenddessen eintrifft, darf nicht verloren gehen.
+        if force && client.is_some() {
+            v.usess.want_idr.store(false, Ordering::SeqCst);
         }
+        let enc = v.source.poll(client.is_some(), force, &mut cu)?;
         if let Some(s) = cu.shape {
-            let _ = v.tx.lock().unwrap().send(&HostMsg::CursorShape(s));
+            let _ = v.tx.lock().unwrap().send(&HostMsg::CursorShape(fit_cursor(s)));
         }
         if let Some(vis) = cu.visible {
             let _ = v.tx.lock().unwrap().send(&HostMsg::CursorVisible(vis));
         }
-        if dirty {
-            have_any = true;
-        }
-
-        let force = v.usess.want_idr.load(Ordering::SeqCst);
-        let now = Instant::now();
-        let client = *v.usess.addr.lock().unwrap();
-        let Some(client) = client else {
-            continue; // noch kein Client-UDP-Hello → nichts senden
-        };
-        if !((dirty || force) && have_any && now >= next_slot) {
-            continue;
-        }
-        if force {
-            v.usess.want_idr.store(false, Ordering::SeqCst);
-            if !dirty {
-                captured_at = now; // statisches Bild neu senden
+        let (Some(enc), Some(client)) = (enc, client) else {
+            if force {
+                v.usess.want_idr.store(true, Ordering::SeqCst); // noch nicht erledigt
             }
-        }
+            continue;
+        };
 
-        let t0 = Instant::now();
-        v.conv.convert()?;
-        let enc = v.encoder.encode(force)?;
-        let enc_us = t0.elapsed().as_micros();
-        dirty = false;
-        next_slot = (next_slot + interval).max(now);
-
-        let host_us = captured_at.elapsed().as_micros().min(u32::MAX as u128) as u32;
+        let host_us = enc.captured_at.elapsed().as_micros().min(u32::MAX as u128) as u32;
         frame_id = frame_id.wrapping_add(1);
         let flags = if enc.keyframe { video::FLAG_KEY } else { 0 };
-        let shards = video::packetize(frame_id, &enc.data, flags, v.mon_index, host_us, v.parity);
-        for s in &shards {
-            let pkt = v.crypto.seal(KIND_VIDEO, seq.fetch_add(1, Ordering::Relaxed), s);
-            let _ = v.sock.send_to(&pkt, client);
+        for s in &video::packetize(frame_id, &enc.data, flags, v.mon.index, host_us, v.parity) {
+            seq += 1;
+            let _ = v.sock.send_to(&v.crypto.seal(KIND_VIDEO, seq, s), client);
         }
 
         stat_frames += 1;
         stat_bytes += enc.data.len();
-        stat_enc_us += enc_us;
-        if stat_t.elapsed() >= Duration::from_secs(2) {
+        stat_enc_us += enc.encode_us as u64;
+        if stat_t.elapsed() >= Duration::from_secs(5) {
             let secs = stat_t.elapsed().as_secs_f64();
             log::info!(
-                "Host: {:.0} fps, {:.1} Mbit/s, Capture→Senden {:.1} ms (davon Konvertierung+NVENC {:.1} ms)",
+                "Host: {:.0} fps, {:.1} Mbit/s, Aufnahme→Senden {:.1} ms (davon Codieren {:.1} ms)",
                 stat_frames as f64 / secs,
                 stat_bytes as f64 * 8.0 / secs / 1e6,
                 host_us as f64 / 1000.0,
                 stat_enc_us as f64 / stat_frames.max(1) as f64 / 1000.0
             );
             stat_t = Instant::now();
-            stat_frames = 0;
-            stat_bytes = 0;
-            stat_enc_us = 0;
+            (stat_frames, stat_bytes, stat_enc_us) = (0, 0, 0);
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_size_never_upscales_and_is_even() {
+        assert_eq!(target_size((1920, 1080), 0), (1920, 1080));
+        assert_eq!(target_size((1920, 1080), 720), (1280, 720));
+        assert_eq!(target_size((1920, 1080), 2160), (1920, 1080));
+        assert_eq!(target_size((3024, 1965), 1080), (1662, 1080));
+        assert_eq!(target_size((1367, 769), 0), (1366, 768));
+    }
+
+    #[test]
+    fn huge_cursor_fits_into_one_message() {
+        let c = fit_cursor(CursorShape { width: 256, height: 256, hot_x: 100, hot_y: 20, bgra: vec![9; 256 * 256 * 4] });
+        assert_eq!((c.width, c.height, c.hot_x, c.hot_y, c.bgra.len()), (64, 64, 25, 5, 64 * 64 * 4));
+        let small = fit_cursor(CursorShape { width: 32, height: 32, hot_x: 1, hot_y: 2, bgra: vec![9; 4096] });
+        assert_eq!((small.width, small.hot_x), (32, 1));
+    }
 }

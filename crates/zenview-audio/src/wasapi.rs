@@ -1,3 +1,4 @@
+use crate::Flow;
 use anyhow::{anyhow, bail, Context, Result};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
@@ -8,14 +9,6 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use zenview_proto::audio::{apply_volume, Converter, JitterBuffer, SampleKind, SrcFormat, CHANNELS, RATE};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Flow {
-    /// Ausgabegeräte (Lautsprecher, Kopfhörer, virtuelle Kabel-Eingänge)
-    Render,
-    /// Eingabegeräte (Mikrofone)
-    Capture,
-}
 
 impl Flow {
     fn raw(self) -> EDataFlow {

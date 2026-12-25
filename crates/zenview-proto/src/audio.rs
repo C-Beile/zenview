@@ -23,6 +23,10 @@ pub const FEATURE_MIC: u32 = 2;
 pub const FEATURE_CAM: u32 = 4;
 /// Der Host erlaubt diesem Gast, virtuelle Monitore anzulegen.
 pub const FEATURE_VDISPLAY: u32 = 8;
+/// Text-Zwischenablage wird in beide Richtungen abgeglichen.
+pub const FEATURE_CLIP: u32 = 16;
+/// Client kann sich nach `HostMsg::Restart` selbst neu verbinden.
+pub const FEATURE_RESTART: u32 = 32;
 
 /// Teilt einen laufenden Strom von Samples in feste Pakete.
 #[derive(Default)]

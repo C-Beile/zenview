@@ -121,11 +121,7 @@ pub enum Acquired {
     Lost,
 }
 
-#[derive(Default)]
-pub struct CursorUpdate {
-    pub shape: Option<zenview_proto::control::CursorShape>,
-    pub visible: Option<bool>,
-}
+use crate::CursorUpdate;
 
 pub struct Capture {
     dupl: IDXGIOutputDuplication,

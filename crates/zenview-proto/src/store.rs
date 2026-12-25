@@ -80,6 +80,11 @@ pub fn config_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("ZENVIEW_DIR") {
         return PathBuf::from(d);
     }
+    // macOS: nie in das Programmpaket (.app) schreiben, sondern an den dafür vorgesehenen Ort.
+    #[cfg(target_os = "macos")]
+    if let Some(h) = std::env::var_os("HOME") {
+        return PathBuf::from(h).join("Library/Application Support/Zenview");
+    }
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("zenview-data"))) {
         if std::fs::create_dir_all(&dir).is_ok() {
             let probe = dir.join(".write-test");
@@ -99,7 +104,16 @@ pub fn config_dir() -> PathBuf {
 }
 
 pub fn default_device_name() -> String {
-    std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "Unbenanntes Gerät".into())
+    let run = |cmd: &str, args: &[&str]| {
+        let out = std::process::Command::new(cmd).args(args).output().ok()?;
+        let s = String::from_utf8(out.stdout).ok()?.trim().chars().take(32).collect::<String>();
+        (out.status.success() && valid_label(&s)).then_some(s)
+    };
+    if let Ok(n) = std::env::var("COMPUTERNAME") {
+        return n;
+    }
+    let found = if cfg!(target_os = "macos") { run("/usr/sbin/scutil", &["--get", "ComputerName"]) } else { None };
+    found.or_else(|| std::env::var("HOSTNAME").ok()).or_else(|| if cfg!(windows) { None } else { run("hostname", &[]) }).unwrap_or_else(|| "Unbenanntes Gerät".into())
 }
 
 fn to32(s: &str) -> Result<[u8; 32]> {
@@ -167,6 +181,12 @@ impl Store {
     pub fn save(&self) -> Result<()> {
         let tmp = self.path.with_extension("tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(&self.data).map_err(|e| Error::Config(e.to_string()))?)?;
+        // Ohne DPAPI (macOS/Linux) schützt nur das Dateirecht den Schlüssel: ausschließlich für den eigenen Benutzer.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        }
         std::fs::rename(&tmp, &self.path)?;
         Ok(())
     }

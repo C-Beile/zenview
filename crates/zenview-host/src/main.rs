@@ -1,18 +1,12 @@
-//! Zenview-Host (Windows): streamt einen Monitor an gekoppelte Clients.
+//! Zenview-Host für die Kommandozeile: streamt Monitore an gekoppelte Clients.
 
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("zenview-host läuft nur unter Windows (DXGI, NVENC, SendInput).");
-    std::process::exit(1);
-}
-
-#[cfg(windows)]
 fn main() -> anyhow::Result<()> {
-    use zenview_host::{gfx, server};
-    use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+    use zenview_host::{platform, server};
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format_timestamp_millis().init();
+    #[cfg(windows)]
     unsafe {
+        use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
         // Physische Pixel für Capture-Koordinaten und Eingabe-Mapping.
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
@@ -40,8 +34,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     if flag("--list-monitors") {
-        for m in gfx::enumerate_monitors()? {
-            println!("[{}] {}  {}x{} @ {} Hz  (Desktop-Position {},{})", m.index, m.name, m.width(), m.height(), m.refresh_hz, m.rect.left, m.rect.top);
+        for m in platform::monitors()? {
+            println!("[{}] {}  {}x{} @ {} Hz  (Desktop-Position {},{})", m.index, m.name, m.width, m.height, m.refresh_hz, m.x, m.y);
         }
         return Ok(());
     }
@@ -82,8 +76,8 @@ fn main() -> anyhow::Result<()> {
     }
 
     let port: u16 = value("--port").and_then(|v| v.parse().ok()).unwrap_or(settings.port);
-    let parity: u8 = value("--fec").and_then(|v| v.parse().ok()).unwrap_or(settings.fec_percent);
-    let server = server::Server::new(access.clone(), server::Config { port, parity_pct: parity, settings })?;
+    let parity_override: Option<u8> = value("--fec").and_then(|v| v.parse().ok());
+    let server = server::Server::new(access.clone(), server::Config { port, parity_override, settings })?;
     if let Some(friend) = value("--pair") {
         let inv = access.create_invite(&friend, std::time::Duration::from_secs(120))?;
         println!("\n  Einladung für „{friend}“: PIN {}   (2 Minuten gültig, 3 Versuche)\n  Auf dem Client:  zenview-client pair <diese-IP>:{port} {}\n", inv.pin, inv.pin);

@@ -4,11 +4,10 @@
 //! bei "fragen" bestätigt der Host jede Anfrage in einem Fenster. Das Anlegen selbst geht über den
 //! signierten Treiber (`zenview-vdd`). Das Ergebnis und die neue Monitorliste gehen an den Gast zurück.
 
-use crate::gfx;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use zenview_proto::access::AccessController;
-use zenview_proto::control::{HostMsg, MonitorInfo};
+use zenview_proto::control::HostMsg;
 use zenview_proto::session::SecureSender;
 use zenview_vdd::Mode;
 
@@ -33,12 +32,6 @@ pub fn offered(setting: &str) -> Result<(), String> {
         zenview_vdd::Status::NotResponding => Err("Virtuelle Monitore: Treiber antwortet nicht".into()),
         zenview_vdd::Status::Unsupported => Err("Virtuelle Monitore gibt es nur unter Windows".into()),
     }
-}
-
-pub fn monitor_infos() -> Vec<MonitorInfo> {
-    gfx::enumerate_monitors()
-        .map(|ms| ms.iter().map(|m| MonitorInfo { index: m.index, name: m.name.clone(), width: m.width(), height: m.height(), refresh_hz: m.refresh_hz, x: m.rect.left, y: m.rect.top, virt: m.virt }).collect())
-        .unwrap_or_default()
 }
 
 fn ask(peer: &str, req: Req) -> bool {
@@ -161,7 +154,7 @@ pub fn spawn(setting: String, peer: String, req: Req, access: Arc<AccessControll
         BUSY.store(false, Ordering::SeqCst);
         let mut t = tx.lock().unwrap();
         if r.is_ok() {
-            let _ = t.send(&HostMsg::Monitors(monitor_infos()));
+            let _ = t.send(&HostMsg::Monitors(crate::platform::monitors().unwrap_or_default()));
         }
         let (ok, note) = match r {
             Ok(()) => (true, String::new()),
