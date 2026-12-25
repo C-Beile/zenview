@@ -6,7 +6,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p zenview-proto -p zenview-ui -p zenview-link -p zenview-vdd -p zenview-client -p zenview-tray
+      - run: cargo test -p zenview-proto -p zenview-ui -p zenview-link -p zenview-vdd -p zenview-client -p zenview-tray -p zenview-host -p zenview-clip -p zenview-app
+  macos-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Erlaubnisse des Runners (Bildschirmaufnahme, Bedienungshilfen)
+        continue-on-error: true
+        run: |
+          sw_vers; uname -m
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            sudo sqlite3 "$db" "select service,client,auth_value from access where service in ('kTCCServiceScreenCapture','kTCCServiceAccessibility','kTCCServicePostEvent','kTCCServiceMicrophone')" || true
+          done
+      - name: Host-Test auf echtem macOS (Bildschirm, Encoder, Maus, Ton)
+        env:
+          ZENVIEW_REQUIRE_MAC: "1"
+          ZENVIEW_E2E_OUT: ${{ github.workspace }}/e2e-out
+        run: cargo test -p zenview-host -p zenview-clip -p zenview-audio -- --nocapture --test-threads=1
+      - name: Ergebnisse
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-e2e
+          path: e2e-out
+          if-no-files-found: ignore
   windows-build:
     runs-on: windows-latest
     permissions:
