@@ -56,6 +56,8 @@ pub struct Shared {
     /// Zwischenablage mit dem Host ausgehandelt
     pub clip_available: AtomicBool,
     pub clip: Mutex<zenview_proto::clipboard::ClipSync>,
+    /// Der Host ist ein Mac (dann bleibt Cmd immer Cmd)
+    pub host_is_mac: AtomicBool,
     /// Letzte Nachricht des Hosts (ms seit Start), zum Erkennen einer toten Leitung
     pub last_host_ms: AtomicU32,
     pub sock: Mutex<Option<UdpSocket>>,
@@ -99,6 +101,7 @@ impl Shared {
             focused: AtomicBool::new(false),
             clip_available: AtomicBool::new(false),
             clip: Mutex::new(Default::default()),
+            host_is_mac: AtomicBool::new(false),
             last_host_ms: AtomicU32::new(0),
             sock: Mutex::new(None),
             note,

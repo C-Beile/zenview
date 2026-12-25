@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zenview_proto::access::AccessController;
-use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_LINK_ADDR, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
+use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_HOST_INFO, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
 use zenview_proto::clipboard::ClipSync;
 use zenview_proto::control::*;
 use zenview_proto::hostnet::{self, Accepted, Admitted};
@@ -305,10 +305,9 @@ impl Server {
         };
         log::info!("Schritt: Welcome senden ({w}x{h} @ {fps} fps, {bitrate} kbit/s)");
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
-        if hello.features & FEATURE_LINK_ADDR != 0 {
-            if let Some(a) = self.cfg.link_addr.as_ref().and_then(|f| f()) {
-                tx.lock().unwrap().send(&HostMsg::LinkAddr(a))?;
-            }
+        if hello.features & FEATURE_HOST_INFO != 0 {
+            let link_addr = self.cfg.link_addr.as_ref().and_then(|f| f()).unwrap_or_default();
+            tx.lock().unwrap().send(&HostMsg::HostInfo { os: zenview_proto::discover::os_name().into(), link_addr })?;
         }
 
         let banner = self.banner_acquire(peer_name.clone());
@@ -414,6 +413,7 @@ impl Server {
         // Steuerschleife
         rx.set_read_timeout(Some(Duration::from_millis(500)))?;
         let mut last_msg = Instant::now();
+        let started = Instant::now();
         let mut was_blocked = false;
         let result: Result<()> = loop {
             // „Eingaben sperren“ in der Leiste: gedrückte Tasten/Tasten sofort loslassen, danach alles ignorieren.
@@ -431,7 +431,11 @@ impl Server {
                 break Ok(());
             }
             if video.is_finished() {
-                let _ = tx.lock().unwrap().send(&HostMsg::Bye("Host-Videofehler (siehe Host-Log)".into()));
+                // Lief schon eine Weile (Treiber neu gestartet, Bildschirm abgezogen …)? Dann hilft meist ein neuer Aufbau.
+                // Scheitert es gleich zu Beginn, würde das nur endlos wiederholt.
+                let why = "Bildübertragung am Host abgebrochen (siehe dessen Protokoll)".to_string();
+                let msg = if can_restart && started.elapsed() > Duration::from_secs(10) { HostMsg::Restart(why) } else { HostMsg::Bye(why) };
+                let _ = tx.lock().unwrap().send(&msg);
                 break Err(anyhow!("Video-Thread ist beendet"));
             }
             match rx.recv::<ClientMsg>() {

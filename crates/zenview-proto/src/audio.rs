@@ -27,8 +27,8 @@ pub const FEATURE_VDISPLAY: u32 = 8;
 pub const FEATURE_CLIP: u32 = 16;
 /// Client kann sich nach `HostMsg::Restart` selbst neu verbinden.
 pub const FEATURE_RESTART: u32 = 32;
-/// Client merkt sich die Zenview-Netz-Adresse des Hosts (`HostMsg::LinkAddr`), um ihn auch von unterwegs zu erreichen.
-pub const FEATURE_LINK_ADDR: u32 = 64;
+/// Client merkt sich System und Netz-Adresse des Hosts (`HostMsg::HostInfo`), um ihn auch von unterwegs zu erreichen.
+pub const FEATURE_HOST_INFO: u32 = 64;
 
 /// Teilt einen laufenden Strom von Samples in feste Pakete.
 #[derive(Default)]

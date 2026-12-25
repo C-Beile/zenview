@@ -6,7 +6,7 @@ const GROUPS=[
     ["c","immersive","Immersiv","Maus bleibt im Fenster, Windows-/Cmd-Taste und Alt+Tab gehen an den anderen Computer"],
     ["c","fullscreen","Im Vollbild starten"],
     ["c","clipboard","Zwischenablage teilen","Kopierter Text ist auf beiden Computern da"],
-    ["c","cmd_as_ctrl","Cmd wie Strg","Cmd+C kopiert dann auch auf einem Windows-PC",{os:"mac"}],
+    ["c","cmd_as_ctrl","Cmd wie Strg","An Windows-PCs: Cmd+C kopiert, Ctrl ist die Windows-Taste",{os:"mac"}],
     ["c","reconnect","Automatisch neu verbinden","Wenn die Verbindung kurz abreißt"]]],
   ["Ton, Mikrofon, Kamera",[
     ["c","audio","Ton des anderen Computers hören"],

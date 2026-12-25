@@ -27,6 +27,12 @@ Legende: ✅ eingebaut und wirksam · 🟡 teilweise · ⏳ geplant (Etappe) · 
 | Immersive Mode (Maus fangen) | `capture_mouse_on_connect`, Strg+Alt+M | ✅ Mausfang |
 | **Immersiv** (Maus gefangen, Windows-Taste/Alt+Tab/Alt+Esc/Strg+Esc/Alt+F4 → Host) | `immersive`, Dashboard-Kachel, Strg+Alt+I | 🟡 Logik getestet, Windows-Taste am echten Desktop noch ungeprüft (Tastatur-Hook, ohne Admin). Nicht möglich: Strg+Alt+Entf, Win+L |
 | Detach Mouse | Strg+Alt+M (lösen) | ✅ |
+| Zwischenablage teilen | `clipboard` (Client), `allow_clipboard` (Host) | ✅ nur Text; Bilder/Dateien ⏳ |
+| Automatisch neu verbinden | `reconnect` | ✅ nach Abbruch bis zu einer Minute, auch bei Auflösungswechsel am Host |
+| Qualitätsstufe | `preset` = sparsam / ausgewogen / beste | ✅ setzt Bildrate, Bandbreite, Auflösung |
+| Computer im Netzwerk finden | `discoverable` (Host) | ✅ |
+| Computer wach halten | `keep_awake` (Host) | ✅ |
+| Mac: Cmd wie Strg | `cmd_as_ctrl` | ✅ nur gegenüber Windows-Hosts |
 | Monitorauswahl | `monitor` | ✅ ein Monitor; mehrere Fenster ⏳ E3 |
 | Decoder wählen (Hardware/Software) | immer Hardware (Media Foundation) | 🟡 Software-Fallback ❌ |
 | Renderer | D3D11 | ✅ (nur eine Option) |

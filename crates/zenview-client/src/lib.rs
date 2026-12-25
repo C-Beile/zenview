@@ -124,7 +124,7 @@ mod app {
     use crate::state::{plan_rect, Shared};
     use crate::{handoff, peer};
     use crate::sys;
-    use zenview_proto::audio::{JitterBuffer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_LINK_ADDR, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
+    use zenview_proto::audio::{JitterBuffer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_HOST_INFO, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
     use zenview_proto::control::{ClientHello, ClientMsg, InputEvent};
     use zenview_proto::media::MediaCrypto;
     use zenview_proto::session::{MediaKeys, Role};
@@ -299,7 +299,7 @@ mod app {
             if cfg!(windows) {
                 features |= FEATURE_CAM;
             }
-            features |= FEATURE_LINK_ADDR;
+            features |= FEATURE_HOST_INFO;
             if cfg.clipboard {
                 features |= FEATURE_CLIP;
             }
@@ -1054,7 +1054,7 @@ mod app {
                             return;
                         }
                     }
-                    let Some((scancode, extended)) = sys::scancode(event.physical_key, self.cfg.cmd_as_ctrl) else { return };
+                    let Some((scancode, extended)) = sys::scancode(event.physical_key, self.cfg.cmd_as_ctrl && !self.shared.host_is_mac.load(Ordering::Relaxed)) else { return };
                     if down {
                         self.pressed.insert((scancode, extended));
                     } else {

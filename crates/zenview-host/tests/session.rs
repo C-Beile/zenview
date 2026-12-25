@@ -84,7 +84,7 @@ fn whole_session() {
     drop(c);
 
     // --- Neue Sitzung: kleiner, mit Zwischenablage; Eingaben kommen an ---
-    let c = w.connect(FEATURE_CLIP | FEATURE_RESTART | FEATURE_LINK_ADDR, 720);
+    let c = w.connect(FEATURE_CLIP | FEATURE_RESTART | FEATURE_HOST_INFO, 720);
     assert_eq!((c.welcome.stream.width, c.welcome.stream.height), (1280, 720));
     assert_ne!(c.welcome.features & FEATURE_CLIP, 0);
     let Connection { tx, mut rx, .. } = c;
@@ -110,7 +110,7 @@ fn whole_session() {
         panic!("nicht eingetroffen: {what}");
     };
 
-    wait_for("Netz-Adresse", &mut |m| matches!(m, HostMsg::LinkAddr(a) if a.starts_with("zv:")));
+    wait_for("Netz-Adresse", &mut |m| matches!(m, HostMsg::HostInfo { os, link_addr } if os == "linux" && link_addr.starts_with("zv:")));
 
     let key = InputEvent::Key { scancode: 0x5B, extended: true, down: true };
     tx.lock().unwrap().send(&ClientMsg::Input(key.clone())).unwrap();

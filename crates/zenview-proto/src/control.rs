@@ -150,6 +150,7 @@ pub enum HostMsg {
     /// Der Stream muss neu aufgebaut werden (z. B. Auflösung geändert): der Client verbindet sich selbst neu.
     /// Nur, wenn der Client `FEATURE_RESTART` gewünscht hat, sonst `Bye`.
     Restart(String),
-    /// Adresse des Hosts im Zenview-Netz („zv:…“), nur mit `FEATURE_LINK_ADDR`.
-    LinkAddr(String),
+    /// Nur mit `FEATURE_HOST_INFO`: Betriebssystem des Hosts („windows“/„mac“) und seine Adresse im
+    /// Zenview-Netz („zv:…“, leer = keine).
+    HostInfo { os: String, link_addr: String },
 }

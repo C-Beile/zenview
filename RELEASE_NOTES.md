@@ -1,24 +1,37 @@
-## Zenview v0.1.14 – Testversion
+## Zenview v0.2.0 – Mac, neue Oberfläche, vieles einfacher
 
-**Bitte beide PCs auf v0.1.14 bringen.** Das Protokoll ist unverändert (Version 4).
+**Bitte alle Computer auf v0.2.0 bringen.** Verbindungen mit 0.1.14 funktionieren noch, aber ohne die neuen Funktionen. Gekoppelte Geräte bleiben gekoppelt.
 
-**Neu: Immersiv-Modus** (wie bei Parsec)
-- **Maus bleibt gefangen:** Sie kommt aus dem Stream-Fenster nicht mehr heraus. Mehrere Monitor-Fenster funktionieren weiter: Fährst du am Host über die Kante in den nächsten Monitor, übernimmt dessen Fenster die Maus (auch ein noch nicht geöffnetes wird automatisch geöffnet). Verlierst du den Fokus und kommst zurück, wird die Maus automatisch wieder gefangen.
-- **Windows-Taste geht an den Host:** Drückst du als Gast die Windows-Taste, öffnet sich das Startmenü am **Host**, nicht an deinem PC. Dasselbe gilt für **Alt+Tab, Alt+Esc, Strg+Esc und Alt+F4**. Dafür läuft ein Tastatur-Hook – nur solange das Stream-Fenster den Fokus hat, Immersiv an ist und du „Steuern“ (nicht „Zusehen“) gewählt hast; ohne Admin-Rechte.
-- **Einstellen:** Optionen → Stream → „Tastatur & Maus“ → *Immersiv*, oder im Stream-Dashboard die neue Kachel **Immersiv** (zweite Reihe, neben „Steuern“), oder **Strg+Alt+I**. Auch über `zenview-client settings set immersive an` und `--immersive`.
-- **Notausgang:** Strg+Alt+I oder Strg+Alt+M schaltet Immersiv aus und gibt die Maus frei; Strg+Alt+D öffnet das Dashboard (die Maus wird dabei freigegeben und beim Zuklappen wieder gefangen); Strg+Alt+Q trennt.
-- **Grenzen (Windows lässt das nicht zu):** Strg+Alt+Entf und Win+L lassen sich nicht an den Host durchreichen.
+- **Windows:** `Zenview-windows.zip` (hieß bisher `Zenview-portable.zip`)
+- **Mac** (macOS 13+, Apple-Chip und Intel): `Zenview-mac.zip`
 
-**Neu: Virtuelle Monitore – Oberfläche überarbeitet** (Optionen → Virtuelle Monitore)
-- Jeder angelegte Monitor steht als **eigene Karte** (Nummer, Auflösung, Hz, Windows-Name) in einer Liste – mit **eigenem „Entfernen“-Knopf** (erster Klick macht ihn „scharf“, zweiter entfernt; nichts wird aus Versehen gelöscht). Du kannst jetzt jeden beliebigen Monitor entfernen, nicht mehr nur den letzten. Die übrigen behalten ihre Auflösung.
-- Klar getrennt davon: **„Neuen virtuellen Monitor anlegen“** mit Auswahl der Auflösung. **Standard ist jetzt 1920×1080 bei 60 Hz** (auch beim „＋ Virtuell“ im Stream-Dashboard; vorher wurde die Größe des gestreamten Monitors genommen).
-- Gäste können weiterhin nur den zuletzt angelegten entfernen (und der Host bestätigt je nach Einstellung).
+### Zenview läuft jetzt auf dem Mac
+- **Mac fernsteuern** – von einem Windows-PC oder einem anderen Mac: Bild (Hardware-Encoder des Macs), Ton, Maus, Tastatur, Zwischenablage.
+- **Vom Mac aus steuern** – Windows-PCs und Macs, mit demselben Dashboard im Stream.
+- Zenview sitzt in der Menüleiste; dort siehst du auch, wer gerade verbunden ist, und kannst sofort trennen oder Eingaben sperren.
+- **Erster Start:** Die App ist nicht bei Apple beglaubigt (kostet ein Entwicklerkonto). macOS blockiert das erste Öffnen → *Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“*. Zum Fernsteuern brauchst du zwei Erlaubnisse; unter „Dieser Mac“ gibt es dafür zwei Knöpfe. Nach jedem Update kann macOS diese Erlaubnisse neu verlangen (alten Eintrag mit „–“ löschen, neu erlauben).
+- Am Mac nicht dabei: virtuelle Bildschirme, Webcam, Gamepad am Mac als Host.
 
-**Getestet**
-- Entscheidungslogik des Immersiv-Tastenfilters (welche Tasten abgefangen werden, auch beim Loslassen in anderer Reihenfolge, Auto-Repeat) in Unit-Tests; Dashboard-Kachel, Einstellung `immersive` und Neuordnung der Auflösungen beim Entfernen eines mittleren Monitors in Tests; alles kompiliert für Windows in der CI; Oberfläche im Browser mit Screenshots geprüft.
+### Neue Oberfläche
+- Drei Bereiche statt fünf Reiter und acht Unterreiter: **Computer**, **Dieser PC / Dieser Mac**, **Einstellungen**. Seltenes steht unter „Erweitert“, die Suche findet Einstellungen und Hilfe.
+- **Koppeln ohne Adresse:** Computer im selben Netzwerk erscheinen von selbst, du tippst nur noch die PIN ein. Eigene Geräte brauchen keine zusätzliche Bestätigung mehr; bei anderen Personen fragt Zenview weiterhin nach.
+- **Qualität mit einem Klick:** Sparsam, Ausgewogen, Beste – auch im Stream-Dashboard, das dadurch deutlich aufgeräumter ist.
 
-**NICHT getestet / bekannt**
-- **Der Tastatur-Hook selbst (Windows-Taste → Host) und das Fangen der Maus im Immersiv-Modus konnten hier nicht auf einem echten Desktop ausprobiert werden** (die CI hat keinen Bildschirm und keine Tastatur). Bitte testen: Immersiv an, Windows-Taste drücken – das Startmenü sollte am Host aufgehen. Falls nicht, bitte `zenview.log` schicken (bei Hook-Problemen steht dort „Immersiv: Tastatur-Hook nicht möglich“).
-- Das Entfernen eines **mittleren** virtuellen Monitors hängt vom Treiber ab, der nur eine Anzahl kennt; Zenview stellt danach die Auflösungen der übrigen wieder her. Auf einer echten Grafikkarte noch nicht ausprobiert (die CI hat es für „letzten entfernen“ bewiesen).
-- Weiterhin ungeprüft auf echter Hardware: Kamera-Flackern (Fix aus 0.1.13), Geräteauswahl mit echten Geräten. Webcam bleibt experimentell.
-- Nicht gebaut: Verbinden vor der Windows-Anmeldung, eigener Audiotreiber, Encoder für AMD/Intel/CPU.
+### Neu
+- **Zwischenablage** (Text) in beide Richtungen; was Passwortmanager als geheim markieren, bleibt außen vor. Abschaltbar.
+- **Automatisch neu verbinden** nach Abbrüchen und wenn sich am Host die Auflösung ändert (bisher endete die Sitzung).
+- Einmal zu Hause gekoppelt, klappt es **auch von unterwegs**: Der Host teilt seine Netz-Adresse beim ersten Verbinden mit.
+- **Wach halten** (Einstellung), und der Bildschirm des Hosts schläft während einer Verbindung nicht ein.
+
+### Behoben
+- Host-Einstellungen wie „Ton übertragen“ oder „Gäste dürfen virtuelle Monitore anlegen“ wirkten erst nach einem Neustart von Zenview – jetzt ab der nächsten Verbindung.
+- Seitliches Scrollen lief verkehrt herum; feines Scrollen mit dem Touchpad und langsame Mausbewegungen gingen teilweise verloren.
+- Nach dem Abziehen von Kopfhörern blieb der Ton bis zum Neuverbinden stumm.
+- War der Host plötzlich weg (WLAN, Strom), blieb das Fenster lange eingefroren; jetzt merkt Zenview es nach sechs Sekunden.
+- Sehr große Mauszeiger wurden nicht übertragen. Zwei Computer mit gleichem Namen kamen sich in die Quere.
+- Bis zu 4 ms weniger Verzögerung zwischen Aufnahme und Versand (Windows).
+
+### Wie getestet, was offen ist
+- **Mac:** In der CI läuft das fertige Programm auf einem echten Mac (macOS 15, Apple-Chip): starten, koppeln, streamen, Host abschießen und selbst neu verbinden, beenden. **Nicht geprüft:** Retina und mehrere Monitore, Intel-Macs, echte Lautsprecher/Mikrofone, das Zusammenspiel Mac ↔ Windows-PC mit NVIDIA-Karte, Cmd-Taste im Immersiv-Modus.
+- **Windows:** Der Host wurde innen umgebaut, damit Mac und Windows denselben Kern nutzen. Geprüft sind Bauen, Koppeln und Oberfläche; **Aufnahme mit NVIDIA-Karte kann die CI nicht testen.** Falls etwas schlechter läuft als mit v0.1.14: bitte `zenview.log` schicken, die alte Version funktioniert weiter.
+- Weiter nicht möglich: Verbinden vor der Anmeldung, Windows-Hosts ohne NVIDIA-Karte.

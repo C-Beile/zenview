@@ -125,6 +125,8 @@ pub struct Ui {
     token: String,
     port: u16,
     lan: Arc<Mutex<Lan>>,
+    /// Stand von client.json, den wir im Speicher haben
+    client_seen: Mutex<Option<std::time::SystemTime>>,
 }
 
 /// Im eigenen Netzwerk gefundene Hosts; gesucht wird nur, solange die Oberfläche offen ist.
@@ -157,7 +159,7 @@ pub fn start(access: Arc<AccessController>, client: Store, backend: Arc<dyn Back
         rand::rngs::OsRng.fill_bytes(&mut b);
         hex::encode(b)
     };
-    let ui = Arc::new(Ui { access, client: Mutex::new(client), backend, token: token.clone(), port, lan: Default::default() });
+    let ui = Arc::new(Ui { access, client: Mutex::new(client), backend, token: token.clone(), port, lan: Default::default(), client_seen: Default::default() });
     let server = Arc::new(server);
     {
         let (ui, server) = (ui.clone(), server.clone());
@@ -486,6 +488,16 @@ impl Ui {
     }
 
     /// Stream-Fenster (eigene Prozesse) ergänzen die Datei, z. B. um die Netz-Adresse eines Hosts.
+    fn reload_client_if_changed(&self) {
+        let now = std::fs::metadata(zenview_proto::store::config_dir().join("client.json")).and_then(|m| m.modified()).ok();
+        let mut seen = self.client_seen.lock().unwrap();
+        if now.is_some() && *seen != now {
+            *seen = now;
+            drop(seen);
+            self.reload_client();
+        }
+    }
+
     fn reload_client(&self) {
         if let Ok(s) = Store::load_or_create("client") {
             *self.client.lock().unwrap() = s;
@@ -517,6 +529,7 @@ impl Ui {
     }
 
     fn state(&self) -> Value {
+        self.reload_client_if_changed();
         let snap = self.access.snapshot();
         let lan = self.lan();
         let client = self.client.lock().unwrap();
@@ -529,7 +542,7 @@ impl Ui {
             .map(|(p, id)| {
                 let near = lan.iter().find(|f| f.id == *id);
                 let mons = zenview_proto::monitors::load(&p.name);
-                json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix, "monitors": mons, "recent": recent.get(&p.name), "near": near.is_some(), "os": near.map(|f| f.os.clone()), "anywhere": p.link_addr.is_some() || p.addr.as_deref().map(clientnet::is_link_address).unwrap_or(false) })
+                json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix, "monitors": mons, "recent": recent.get(&p.name), "near": near.is_some(), "os": near.map(|f| f.os.clone()).unwrap_or_else(|| p.os.clone()), "anywhere": p.link_addr.is_some() || p.addr.as_deref().map(clientnet::is_link_address).unwrap_or(false) })
             })
             .collect();
         // Zuletzt benutzter Host zuerst

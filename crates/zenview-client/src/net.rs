@@ -56,10 +56,11 @@ pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Ins
                     zenview_clip::set_text(&t);
                 }
             }
-            Ok(HostMsg::LinkAddr(a)) => {
-                let r = zenview_proto::store::Store::load_or_create("client").and_then(|mut s| s.set_link_addr(&shared.host_name, &a));
+            Ok(HostMsg::HostInfo { os, link_addr }) => {
+                shared.host_is_mac.store(os == "mac", Ordering::Relaxed);
+                let r = zenview_proto::store::Store::load_or_create("client").and_then(|mut s| s.set_host_info(&shared.host_name, &os, &link_addr));
                 if let Err(e) = r {
-                    log::warn!("Netz-Adresse des Hosts nicht gespeichert: {e}");
+                    log::warn!("Angaben des Hosts nicht gespeichert: {e}");
                 }
             }
             Ok(HostMsg::Restart(why)) => {

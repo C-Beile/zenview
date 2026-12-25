@@ -23,6 +23,9 @@ pub struct StoredPeer {
     /// Adresse im Zenview-Netz, vom Host selbst mitgeteilt (nur Client): funktioniert auch von unterwegs.
     #[serde(default)]
     pub link_addr: Option<String>,
+    /// Betriebssystem des Hosts („windows“, „mac“), falls bekannt (nur Client).
+    #[serde(default)]
+    pub os: String,
     /// Besitzer des Geräts (nur Host). Leer beim Client.
     #[serde(default)]
     pub friend: String,
@@ -233,15 +236,22 @@ impl Store {
         self.data.peers.iter().find(|p| p.public == h)
     }
 
-    /// Merkt sich die Zenview-Netz-Adresse eines Hosts. `true`, wenn sie neu war.
-    pub fn set_link_addr(&mut self, name: &str, addr: &str) -> Result<bool> {
+    /// Merkt sich, was ein Host über sich mitteilt. `true`, wenn etwas neu war.
+    pub fn set_host_info(&mut self, name: &str, os: &str, addr: &str) -> Result<bool> {
         let Some(p) = self.data.peers.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)) else { return Ok(false) };
-        if !crate::clientnet::is_link_address(addr) || addr.len() > 200 || p.link_addr.as_deref() == Some(addr) {
-            return Ok(false);
+        let mut new = false;
+        if matches!(os, "windows" | "mac" | "linux") && p.os != os {
+            p.os = os.to_string();
+            new = true;
         }
-        p.link_addr = Some(addr.to_string());
-        self.save()?;
-        Ok(true)
+        if crate::clientnet::is_link_address(addr) && addr.len() <= 200 && p.link_addr.as_deref() != Some(addr) {
+            p.link_addr = Some(addr.to_string());
+            new = true;
+        }
+        if new {
+            self.save()?;
+        }
+        Ok(new)
     }
 
     /// Alle bekannten Adressen eines Hosts, bevorzugte zuerst.
@@ -264,7 +274,7 @@ impl Store {
                 p.addr = addr;
             }
         } else {
-            self.data.peers.push(StoredPeer { name: name.to_string(), public: h, addr, link_addr: None, friend: String::new(), blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
+            self.data.peers.push(StoredPeer { name: name.to_string(), public: h, addr, link_addr: None, os: String::new(), friend: String::new(), blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
         }
         self.save()?;
         Ok(name.clone())
@@ -343,7 +353,7 @@ impl Store {
             name = format!("{} ({n})", device_name.trim());
             n += 1;
         }
-        self.data.peers.push(StoredPeer { name, public: h, addr: None, link_addr: None, friend: fname, blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
+        self.data.peers.push(StoredPeer { name, public: h, addr: None, link_addr: None, os: String::new(), friend: fname, blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
         self.save()
     }
 
@@ -388,9 +398,9 @@ mod peer_tests {
         assert_eq!(s.find_by_name("macbook").unwrap().addr.as_deref(), Some("10.0.0.9"));
 
         let link = format!("zv:{}", "a".repeat(64));
-        assert!(s.set_link_addr("MacBook", &link).unwrap());
-        assert!(!s.set_link_addr("MacBook", &link).unwrap(), "unverändert");
-        assert!(!s.set_link_addr("MacBook", "evil.example:1").unwrap(), "nur Zenview-Netz-Adressen");
+        assert!(s.set_host_info("MacBook", "mac", &link).unwrap());
+        assert!(!s.set_host_info("MacBook", "mac", &link).unwrap(), "unverändert");
+        assert!(!s.set_host_info("MacBook", "<b>", "evil.example:1").unwrap(), "nur Bekanntes übernehmen");
         let s = Store::load_or_create_in(&d, "client").unwrap();
         assert_eq!(Store::addresses(s.find_by_name("MacBook").unwrap()), vec!["10.0.0.9".to_string(), link]);
         #[cfg(unix)]
