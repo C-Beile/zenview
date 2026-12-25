@@ -1,21 +1,13 @@
 "use strict";
-/* Zusammenbau: alles zeichnen, Info-Tab füllen, Aktualisierungsschleife. */
+/* Zusammenbau und Aktualisierungsschleife. */
 function render(){
-  $("#ver").textContent="v"+S.version;$("#cfgdir").textContent=S.config_dir;
-  renderBanners();
-  renderConnect();
-  renderHost();
-  if(!typing)renderFriends();
-  renderSettings();
-  renderLook();
-  if($("#help-q").value)renderHelp();
+  renderBanners();renderComputers();renderThis();renderSettings();
+  const h=S.host;
+  setHTML($("#state"),!S.host_available?"":h.session?'<span class="dot on"></span>jemand ist verbunden':h.hosting_enabled?"":'<span class="dot"></span>Fernzugriff aus');
 }
-$("#quit").onclick=async()=>{if(confirm("Zenview beenden? Laufende Verbindungen werden getrennt.")){try{await api("quit",{})}catch(e){}document.body.innerHTML='<div style="padding:60px;text-align:center" class="muted">Zenview wurde beendet. Du kannst dieses Fenster schließen.</div>';dead=true}};
-
 async function loop(){
   while(!dead){
-    try{await refresh()}
-    catch(e){if(!dead)$("#hdrstate").html='<span class="dot bad"></span>keine Verbindung zu Zenview'}
+    try{await refresh()}catch(e){if(!dead)setHTML($("#state"),'<span class="dot bad"></span>keine Verbindung zu Zenview')}
     await new Promise(r=>setTimeout(r,1000));
   }
 }

@@ -428,14 +428,9 @@ impl Renderer {
     }
 }
 
-pub fn letterbox(src: (u32, u32), win: (u32, u32)) -> RECT {
-    let (sw, sh) = (src.0.max(1) as f64, src.1.max(1) as f64);
-    let (ww, wh) = (win.0.max(1) as f64, win.1.max(1) as f64);
-    let scale = (ww / sw).min(wh / sh);
-    let (dw, dh) = ((sw * scale).round() as i32, (sh * scale).round() as i32);
-    let left = (win.0 as i32 - dw) / 2;
-    let top = (win.1 as i32 - dh) / 2;
-    RECT { left, top, right: left + dw, bottom: top + dh }
+fn letterbox(src: (u32, u32), win: (u32, u32)) -> RECT {
+    let (left, top, right, bottom) = crate::convert::letterbox(src, win);
+    RECT { left, top, right, bottom }
 }
 
 #[cfg(test)]

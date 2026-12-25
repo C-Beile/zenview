@@ -1,6 +1,8 @@
 //! Aufbau des Dashboards als reine Rechnung: welche Elemente es gibt, wo sie sitzen und was ein Klick auslöst.
 //! Kein Windows-Code – dadurch auf Linux testbar. Gezeichnet wird in `paint.rs`.
 
+use zenview_proto::settings::{preset_of, PRESETS};
+
 /// Rechteck (links, oben, rechts, unten)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct R {
@@ -38,16 +40,58 @@ pub enum Action {
     Fullscreen,
     /// Lautstärke-Regler (Wert ergibt sich aus der Klickposition)
     Volume,
-    SetFps(u8),
-    SetBitrate(u32),
-    SetHeight(u32),
-    /// Bild-Einstellungen übernehmen (Fenster verbindet neu)
-    Apply,
+    /// Qualitätsstufe (Index in `settings::PRESETS`); das Fenster verbindet dafür kurz neu
+    Quality(u8),
     OpenMonitor(u8),
     OpenAll,
     AddVirtual,
     RemoveVirtual,
     Disconnect,
+}
+
+/// Symbol einer Kachel; jede Plattform nimmt dafür ihre eigene Symbolschrift.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    None,
+    Sound,
+    SoundOff,
+    Mic,
+    Camera,
+    Keyboard,
+    Eye,
+    Lock,
+    Fullscreen,
+}
+
+impl Icon {
+    /// Segoe MDL2 Assets (Windows)
+    pub fn segoe(self) -> &'static str {
+        match self {
+            Icon::None => "",
+            Icon::Sound => "\u{E767}",
+            Icon::SoundOff => "\u{E74F}",
+            Icon::Mic => "\u{E720}",
+            Icon::Camera => "\u{E722}",
+            Icon::Keyboard => "\u{E765}",
+            Icon::Eye => "\u{E7B3}",
+            Icon::Lock => "\u{E72E}",
+            Icon::Fullscreen => "\u{E740}",
+        }
+    }
+    /// SF Symbols (macOS)
+    pub fn sf_symbol(self) -> &'static str {
+        match self {
+            Icon::None => "",
+            Icon::Sound => "speaker.wave.2.fill",
+            Icon::SoundOff => "speaker.slash.fill",
+            Icon::Mic => "mic.fill",
+            Icon::Camera => "video.fill",
+            Icon::Keyboard => "keyboard",
+            Icon::Eye => "eye",
+            Icon::Lock => "lock.fill",
+            Icon::Fullscreen => "arrow.up.left.and.arrow.down.right",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +117,7 @@ pub struct Item {
     pub action: Action,
     pub label: String,
     pub sub: String,
-    pub icon: &'static str,
+    pub icon: Icon,
     /// Ausgewählt / an
     pub on: bool,
     /// Klickbar
@@ -84,7 +128,7 @@ pub struct Item {
 
 impl Item {
     fn new(rect: R, kind: Kind, action: Action, label: impl Into<String>) -> Item {
-        Item { rect, kind, action, label: label.into(), sub: String::new(), icon: "", on: false, enabled: true, value: -1.0 }
+        Item { rect, kind, action, label: label.into(), sub: String::new(), icon: Icon::None, on: false, enabled: true, value: -1.0 }
     }
 }
 
@@ -114,10 +158,6 @@ pub struct View {
     pub cur_fps: u8,
     pub cur_bitrate: u32,
     pub cur_height: u32,
-    /// Gewählte (noch nicht übernommene) Bild-Einstellungen
-    pub new_fps: u8,
-    pub new_bitrate: u32,
-    pub new_height: u32,
     /// (Index, Kurzname, Breite×Höhe, offen, virtuell)
     pub monitors: Vec<MonView>,
     /// Darf der Gast virtuelle Monitore anlegen?
@@ -132,18 +172,6 @@ pub struct MonView {
     pub size: String,
     pub open: bool,
     pub virt: bool,
-}
-
-pub const FPS_CHOICES: [u8; 4] = [30, 60, 90, 120];
-pub const BITRATE_CHOICES: [u32; 5] = [10, 20, 30, 50, 80];
-pub const HEIGHT_CHOICES: [u32; 5] = [0, 720, 1080, 1440, 2160];
-
-pub fn height_label(h: u32) -> String {
-    if h == 0 {
-        "Original".to_string()
-    } else {
-        format!("{h}p")
-    }
 }
 
 pub struct Layout {
@@ -184,88 +212,82 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
     y += px(30.0) + px(14.0);
 
     // Schnellschalter
-    let tiles = row(pad, y, inner, px(64.0), 3, gap);
-    let (snd, mic, cam) = (&tiles[0], &tiles[1], &tiles[2]);
-    let mut t = Item::new(*snd, Kind::Tile, Action::ToggleSound, "Ton");
-    t.icon = if v.muted { "\u{E74F}" } else { "\u{E767}" };
-    t.on = v.audio_available && !v.muted;
-    t.enabled = v.primary && v.audio_available;
-    t.sub = if !v.primary { "Hauptfenster".into() } else if !v.audio_available { "nicht da".into() } else if v.muted { "stumm".into() } else { format!("{} %", v.volume) };
-    t.value = if t.on { v.out_level } else { -1.0 };
-    items.push(t);
-    let mut t = Item::new(*mic, Kind::Tile, Action::ToggleMic, "Mikro");
-    t.icon = "\u{E720}";
-    t.on = v.mic_on;
-    t.enabled = v.primary && v.mic_available;
-    t.sub = if !v.primary { "Hauptfenster".into() } else if !v.mic_available { "Host: aus".into() } else if v.mic_on { "sendet".into() } else if !v.mic_error.is_empty() { "Fehler".into() } else { "aus".into() };
-    t.value = if v.mic_on { v.mic_level } else { -1.0 };
-    items.push(t);
-    let mut t = Item::new(*cam, Kind::Tile, Action::ToggleCam, "Kamera");
-    t.icon = "\u{E722}";
-    t.on = v.cam_on;
-    t.enabled = v.primary && v.cam_available;
-    t.sub = if !v.primary { "Hauptfenster".into() } else if !v.cam_available { "Host: aus".into() } else if v.cam_on { "sendet".into() } else if !v.cam_error.is_empty() { "Fehler".into() } else { "aus".into() };
-    items.push(t);
-    y += px(64.0) + gap;
+    // Ton/Mikro/Kamera gehören zum Hauptfenster; die Kamera erscheint nur, wenn der Host sie anbietet.
+    if v.primary {
+        let tiles = row(pad, y, inner, px(64.0), if v.cam_available { 3 } else { 2 }, gap);
+        let mut t = Item::new(tiles[0], Kind::Tile, Action::ToggleSound, "Ton");
+        t.icon = if v.muted { Icon::SoundOff } else { Icon::Sound };
+        t.on = v.audio_available && !v.muted;
+        t.enabled = v.audio_available;
+        t.sub = if !v.audio_available { "nicht da".into() } else if v.muted { "stumm".into() } else { format!("{} %", v.volume) };
+        t.value = if t.on { v.out_level } else { -1.0 };
+        items.push(t);
+        let mut t = Item::new(tiles[1], Kind::Tile, Action::ToggleMic, "Mikrofon");
+        t.icon = Icon::Mic;
+        t.on = v.mic_on;
+        t.enabled = v.mic_available;
+        t.sub = if !v.mic_available { "am Host aus".into() } else if v.mic_on { "sendet".into() } else if !v.mic_error.is_empty() { "Fehler".into() } else { "aus".into() };
+        t.value = if v.mic_on { v.mic_level } else { -1.0 };
+        items.push(t);
+        if v.cam_available {
+            let mut t = Item::new(tiles[2], Kind::Tile, Action::ToggleCam, "Kamera");
+            t.icon = Icon::Camera;
+            t.on = v.cam_on;
+            t.sub = if v.cam_on { "sendet".into() } else if !v.cam_error.is_empty() { "Fehler".into() } else { "aus".into() };
+            items.push(t);
+        }
+        y += px(64.0) + gap;
+    }
 
     // Zweite Reihe: Tastatur & Maus
     let tiles = row(pad, y, inner, px(64.0), 3, gap);
     let (inp, imm, full) = (&tiles[0], &tiles[1], &tiles[2]);
     let mut t = Item::new(*inp, Kind::Tile, Action::ToggleInput, if v.input_on { "Steuern" } else { "Zusehen" });
-    t.icon = if v.input_on { "\u{E765}" } else { "\u{E7B3}" };
+    t.icon = if v.input_on { Icon::Keyboard } else { Icon::Eye };
     t.on = v.input_on;
     t.sub = if v.input_on { "Maus & Tasten".into() } else { "keine Eingabe".into() };
     items.push(t);
     let mut t = Item::new(*imm, Kind::Tile, Action::ToggleImmersive, "Immersiv");
-    t.icon = "\u{E72E}";
+    t.icon = Icon::Lock;
     t.on = v.immersive && v.input_on;
     t.enabled = v.input_on;
     t.sub = if !v.input_on { "nur beim Steuern".into() } else if v.immersive { "Win-Taste → Host".into() } else { "aus".into() };
     items.push(t);
     let mut t = Item::new(*full, Kind::Tile, Action::Fullscreen, "Vollbild");
-    t.icon = "\u{E740}";
+    t.icon = Icon::Fullscreen;
     t.sub = "Strg+Alt+F".into();
     items.push(t);
     y += px(64.0) + px(18.0);
 
     // Lautstärke
-    let mut hd = Item::new(R::new(pad, y, w - pad, y + px(20.0)), Kind::Heading, Action::None, "Lautstärke");
-    hd.sub = if v.primary && v.audio_available { format!("{} %", if v.muted { 0 } else { v.volume }) } else { String::new() };
+    if v.primary && v.audio_available {
+        let mut hd = Item::new(R::new(pad, y, w - pad, y + px(20.0)), Kind::Heading, Action::None, "Lautstärke");
+        hd.sub = format!("{} %", if v.muted { 0 } else { v.volume });
+        items.push(hd);
+        y += px(24.0);
+        let mut sl = Item::new(R::new(pad, y, w - pad, y + px(26.0)), Kind::Slider, Action::Volume, "");
+        sl.value = if v.muted { 0.0 } else { v.volume as f32 / 100.0 };
+        items.push(sl);
+        y += px(26.0) + px(18.0);
+    }
+
+    // Qualität: eine Wahl statt vieler Zahlen (Feineinstellung in den Optionen der App)
+    let cur = preset_of(v.cur_fps, v.cur_bitrate, v.cur_height).map(|p| p.key);
+    let mut hd = Item::new(R::new(pad, y, w - pad, y + px(20.0)), Kind::Heading, Action::None, "Qualität");
+    if cur.is_none() {
+        hd.sub = format!("eigene: {} fps · {} Mbit/s · {}", v.cur_fps, v.cur_bitrate, if v.cur_height == 0 { "Original".to_string() } else { format!("{}p", v.cur_height) });
+    }
     items.push(hd);
     y += px(24.0);
-    let mut sl = Item::new(R::new(pad, y, w - pad, y + px(26.0)), Kind::Slider, Action::Volume, "");
-    sl.enabled = v.primary && v.audio_available;
-    sl.value = if v.muted { 0.0 } else { v.volume as f32 / 100.0 };
-    items.push(sl);
-    y += px(26.0) + px(18.0);
-
-    // Bild
-    items.push(Item::new(R::new(pad, y, w - pad, y + px(20.0)), Kind::Heading, Action::None, "Bild"));
-    y += px(24.0);
-    let label_w = px(84.0);
-    let mut choice_row = |y: &mut i32, label: &str, chips: Vec<(String, Action, bool)>| {
-        let mut lbl = Item::new(R::new(pad, *y, pad + label_w, *y + px(28.0)), Kind::Heading, Action::None, label);
-        lbl.sub = String::new();
-        items.push(lbl);
-        let rs = row(pad + label_w, *y, inner - label_w, px(28.0), chips.len(), px(6.0));
-        for (r, (text, act, on)) in rs.into_iter().zip(chips) {
-            let mut c = Item::new(r, Kind::Chip, act, text);
-            c.on = on;
-            items.push(c);
-        }
-        *y += px(28.0) + px(8.0);
-    };
-    choice_row(&mut y, "Bildrate", FPS_CHOICES.iter().map(|f| (f.to_string(), Action::SetFps(*f), v.new_fps == *f)).collect());
-    choice_row(&mut y, "Bandbreite", BITRATE_CHOICES.iter().map(|b| (format!("{b}"), Action::SetBitrate(*b), v.new_bitrate == *b)).collect());
-    choice_row(&mut y, "Auflösung", HEIGHT_CHOICES.iter().map(|h| (height_label(*h), Action::SetHeight(*h), v.new_height == *h)).collect());
-    let changed = (v.new_fps, v.new_bitrate, v.new_height) != (v.cur_fps, v.cur_bitrate, v.cur_height);
-    if changed {
-        let mut b = Item::new(R::new(pad, y, w - pad, y + px(32.0)), Kind::Button, Action::Apply, "Übernehmen");
-        b.sub = "Das Fenster verbindet dafür kurz neu".into();
-        items.push(b);
-        y += px(32.0) + px(8.0);
+    for (i, r) in row(pad, y, inner, px(46.0), PRESETS.len(), gap).into_iter().enumerate() {
+        let p = &PRESETS[i];
+        let mut c = Item::new(r, Kind::Chip, Action::Quality(i as u8), p.label);
+        c.sub = p.hint.into();
+        c.on = cur == Some(p.key);
+        c.enabled = !c.on;
+        items.push(c);
     }
-    y += px(10.0);
+    y += px(46.0) + px(18.0);
 
     // Monitore
     items.push(Item::new(R::new(pad, y, w - pad, y + px(20.0)), Kind::Heading, Action::None, "Monitore"));
@@ -314,11 +336,11 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
 
     // Fuß: Trennen + Alle öffnen
     let open_all_needed = v.monitors.iter().any(|m| !m.open);
-    let bs = row(pad, y, inner, px(34.0), 2, gap);
-    let mut b = Item::new(bs[0], Kind::Button, Action::OpenAll, "Alle Monitore öffnen");
-    b.enabled = open_all_needed;
-    items.push(b);
-    items.push(Item::new(bs[1], Kind::Danger, Action::Disconnect, "Trennen"));
+    let bs = row(pad, y, inner, px(34.0), if open_all_needed { 2 } else { 1 }, gap);
+    if open_all_needed {
+        items.push(Item::new(bs[0], Kind::Button, Action::OpenAll, "Alle Monitore öffnen"));
+    }
+    items.push(Item::new(*bs.last().unwrap(), Kind::Danger, Action::Disconnect, "Trennen"));
     y += px(34.0) + pad;
 
     Layout { w, h: y, items, head }
@@ -368,9 +390,6 @@ mod tests {
             cur_fps: 60,
             cur_bitrate: 30,
             cur_height: 0,
-            new_fps: 60,
-            new_bitrate: 30,
-            new_height: 0,
             monitors: vec![
                 MonView { index: 0, name: "A".into(), size: "1920×1080".into(), open: true, virt: false },
                 MonView { index: 1, name: "B".into(), size: "1920×1080".into(), open: false, virt: false },
@@ -396,7 +415,7 @@ mod tests {
     #[test]
     fn no_clickable_items_overlap() {
         let mut v = view();
-        v.new_fps = 120;
+        v.cur_fps = 120;
         v.monitors.push(MonView { index: 2, name: "V".into(), size: "1920×1080".into(), open: false, virt: true });
         let l = build(&v, 900, 1.0);
         let c: Vec<_> = l.items.iter().filter(|i| i.action != Action::None).collect();
@@ -410,14 +429,13 @@ mod tests {
     }
 
     #[test]
-    fn apply_button_only_when_changed() {
+    fn quality_shows_the_running_preset_or_custom_values() {
+        let on = |v: &View| build(v, 900, 1.0).items.iter().filter(|i| matches!(i.action, Action::Quality(_)) && i.on).map(|i| i.label.clone()).collect::<Vec<_>>();
         let mut v = view();
-        assert!(!build(&v, 900, 1.0).items.iter().any(|i| i.action == Action::Apply));
-        v.new_bitrate = 50;
-        assert!(build(&v, 900, 1.0).items.iter().any(|i| i.action == Action::Apply));
-        v.new_bitrate = 30;
-        v.new_height = 1080;
-        assert!(build(&v, 900, 1.0).items.iter().any(|i| i.action == Action::Apply));
+        assert_eq!(on(&v), vec!["Ausgewogen".to_string()]);
+        v.cur_bitrate = 44;
+        assert!(on(&v).is_empty());
+        assert!(build(&v, 900, 1.0).items.iter().any(|i| i.label == "Qualität" && i.sub.contains("44 Mbit/s")), "eigene Werte werden genannt");
     }
 
     #[test]
@@ -484,13 +502,15 @@ mod tests {
     }
 
     #[test]
-    fn disabled_tiles_for_secondary_windows() {
+    fn panel_shows_only_what_exists() {
+        let has = |v: &View, a: Action| build(v, 900, 1.0).items.iter().any(|i| i.action == a);
         let mut v = view();
+        v.cam_available = false; // z. B. Mac als Host
+        assert!(!has(&v, Action::ToggleCam) && has(&v, Action::ToggleSound));
         v.primary = false;
-        let l = build(&v, 900, 1.0);
         for a in [Action::ToggleSound, Action::ToggleMic, Action::ToggleCam, Action::Volume] {
-            assert!(!l.items.iter().find(|i| i.action == a).unwrap().enabled, "{a:?}");
+            assert!(!has(&v, a), "{a:?} gehört nur ins Hauptfenster");
         }
-        assert!(l.items.iter().find(|i| i.action == Action::ToggleInput).unwrap().enabled);
+        assert!(has(&v, Action::ToggleInput) && has(&v, Action::Disconnect));
     }
 }

@@ -1,8 +1,7 @@
 //! Client-Netzwerk: Koppeln, Sitzungsaufbau, Steuerkanal, UDP-Video-Empfang.
 
-use crate::decode::{self, Decoder};
-use crate::render::Renderer;
 use crate::state::{peak_level, Shared, Stats};
+use crate::sys::{Sink, VideoOut};
 use crate::UserEvent;
 use anyhow::Result;
 use zenview_proto::control::*;
@@ -19,8 +18,11 @@ use winit::event_loop::EventLoopProxy;
 pub use zenview_proto::clientnet::{connect, pair, resolve, Connection};
 
 pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Instant, proxy: EventLoopProxy<UserEvent>, shared: Arc<Shared>) {
+    shared.mark_host();
     loop {
-        match rx.recv::<HostMsg>() {
+        let msg = rx.recv::<HostMsg>();
+        shared.mark_host();
+        match msg {
             Ok(HostMsg::Pong(t)) => {
                 let now = start.elapsed().as_micros() as u64;
                 rtt_us.store(now.saturating_sub(t), Ordering::Relaxed);
@@ -48,19 +50,40 @@ pub fn control_thread(mut rx: SecureReceiver, rtt_us: Arc<AtomicU64>, start: Ins
                 *shared.vd_note.lock().unwrap() = if ok { String::new() } else { note };
                 shared.vd_busy.store(false, Ordering::SeqCst);
             }
+            Ok(HostMsg::Clip(p)) => {
+                let text = shared.clip.lock().unwrap().remote(p);
+                if let Some(t) = text.filter(|_| shared.clip_available.load(Ordering::Relaxed)) {
+                    zenview_clip::set_text(&t);
+                }
+            }
+            Ok(HostMsg::LinkAddr(a)) => {
+                let r = zenview_proto::store::Store::load_or_create("client").and_then(|mut s| s.set_link_addr(&shared.host_name, &a));
+                if let Err(e) = r {
+                    log::warn!("Netz-Adresse des Hosts nicht gespeichert: {e}");
+                }
+            }
+            Ok(HostMsg::Restart(why)) => {
+                let _ = proxy.send_event(UserEvent::Reconnect(why));
+                return;
+            }
             Ok(HostMsg::Welcome(_)) => {}
             Err(e) => {
-                let _ = proxy.send_event(UserEvent::Quit(format!("Verbindung verloren: {e}")));
+                let _ = proxy.send_event(UserEvent::Reconnect(format!("Verbindung verloren: {e}")));
                 return;
             }
         }
     }
 }
 
-pub fn ping_thread(tx: Arc<Mutex<SecureSender>>, start: Instant, shared: Arc<Shared>) {
+pub fn ping_thread(tx: Arc<Mutex<SecureSender>>, start: Instant, shared: Arc<Shared>, proxy: EventLoopProxy<UserEvent>) {
     while !shared.stopped() {
         let t = start.elapsed().as_micros() as u64;
         if tx.lock().unwrap().send(&ClientMsg::Ping(t)).is_err() {
+            return;
+        }
+        // WLAN weg, Host abgeschaltet: TCP merkt das erst nach langer Zeit, das Ausbleiben der Antworten sofort.
+        if shared.host_silent_ms() > 6000 {
+            let _ = proxy.send_event(UserEvent::Reconnect("Der Host antwortet nicht mehr".into()));
             return;
         }
         std::thread::sleep(Duration::from_millis(500));
@@ -71,7 +94,7 @@ pub struct VideoArgs {
     pub host: SocketAddr,
     pub crypto: MediaCrypto,
     pub tx: Arc<Mutex<SecureSender>>,
-    pub renderer: Arc<Mutex<Renderer>>,
+    pub out: VideoOut,
     pub stream: (u32, u32),
     pub shared: Arc<Shared>,
     /// Puffer für den Ton des Hosts (nur wenn der Host Ton sendet und wir ihn abspielen).
@@ -90,9 +113,7 @@ pub fn video_thread(a: VideoArgs) {
 }
 
 fn video_inner(a: &VideoArgs) -> Result<()> {
-    decode::init_thread()?;
-    let dev = a.renderer.lock().unwrap().dev.clone();
-    let mut decoder = Decoder::new(&dev, a.stream.0, a.stream.1)?;
+    let mut sink = Sink::new(a.out.clone(), a.stream)?;
 
     let sock = {
         use socket2::{Domain, Protocol, Socket, Type};
@@ -171,31 +192,27 @@ fn video_inner(a: &VideoArgs) -> Result<()> {
                         request_idr(&mut last_idr_req);
                         continue;
                     }
-                    let _ = decoder.flush();
+                    sink.flush();
                     need_key = false;
                 }
-                match decoder.decode(&frame.data) {
-                    Ok(list) => {
-                        if let Some(last) = list.last() {
-                            let mut r = a.renderer.lock().unwrap();
-                            match r.present(last) {
-                                Ok(()) => {
-                                    present_err = None;
-                                    if !first_frame {
-                                        first_frame = true;
-                                        let _ = a.proxy.send_event(UserEvent::FirstFrame);
-                                    }
-                                    a.shared.mark_frame();
+                match sink.show(&frame.data) {
+                    Ok(shown) => {
+                        match shown {
+                            Some(Ok(())) => {
+                                present_err = None;
+                                if !first_frame {
+                                    first_frame = true;
+                                    let _ = a.proxy.send_event(UserEvent::FirstFrame);
                                 }
-                                Err(e) => present_err = Some(format!("{e:#}")),
+                                a.shared.mark_frame();
                             }
+                            Some(Err(e)) => present_err = Some(format!("{e:#}")),
+                            None => continue, // Decoder wartet noch auf mehr Daten
                         }
-                        if !list.is_empty() {
-                            frames += 1;
-                            bytes += frame.data.len();
-                            host_us += frame.host_us as u64;
-                            client_us += frame.first_seen.elapsed().as_micros() as u64;
-                        }
+                        frames += 1;
+                        bytes += frame.data.len();
+                        host_us += frame.host_us as u64;
+                        client_us += frame.first_seen.elapsed().as_micros() as u64;
                     }
                     Err(e) => {
                         log::warn!("Decode-Fehler: {e:#}");
@@ -326,7 +343,11 @@ pub fn audio_thread(shared: Arc<Shared>, jitter: Arc<Mutex<JitterBuffer>>, devic
         vol.store(shared.effective_volume(), Ordering::Relaxed);
         shared.stopped()
     };
-    if let Err(e) = zenview_audio::render(&device, false, &stop, &jitter, &vol) {
-        log::warn!("Ton-Wiedergabe: {e:#}");
+    // Kopfhörer abgezogen, Gerät gewechselt: nach kurzer Pause erneut versuchen, statt stumm zu bleiben.
+    while !shared.stopped() {
+        if let Err(e) = zenview_audio::render(&device, false, &stop, &jitter, &vol) {
+            log::warn!("Ton-Wiedergabe: {e:#}");
+        }
+        std::thread::sleep(Duration::from_secs(1));
     }
 }

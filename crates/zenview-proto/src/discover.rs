@@ -66,7 +66,19 @@ pub fn serve(port: u16, me: impl Fn() -> Option<Found>, stop: impl Fn() -> bool)
 
 /// Fragt im Netzwerk nach Hosts und sammelt Antworten für `wait`.
 pub fn scan(wait: Duration) -> Vec<Found> {
-    scan_at(&[SocketAddr::from((Ipv4Addr::BROADCAST, PORT))], wait)
+    // 255.255.255.255 geht nur über eine Netzwerkkarte hinaus (oft die falsche, z. B. VirtualBox oder VPN) –
+    // deshalb zusätzlich jedes angeschlossene Netz einzeln ansprechen.
+    let mut to = vec![Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST];
+    for i in if_addrs::get_if_addrs().unwrap_or_default() {
+        if let if_addrs::IfAddr::V4(a) = i.addr {
+            if !a.ip.is_loopback() {
+                to.push(a.broadcast.unwrap_or_else(|| Ipv4Addr::from(u32::from(a.ip) | !u32::from(a.netmask))));
+            }
+        }
+    }
+    to.sort();
+    to.dedup();
+    scan_at(&to.into_iter().map(|ip| (ip, PORT).into()).collect::<Vec<_>>(), wait)
 }
 
 pub fn scan_at(targets: &[SocketAddr], wait: Duration) -> Vec<Found> {

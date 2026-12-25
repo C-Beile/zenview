@@ -6,7 +6,7 @@ edition.workspace = true
 description = "Zenview-Netz: Verbindungen über NAT/CGNAT (Hole-Punching mit Relay-Fallback) per Adresse = Schlüssel"
 
 [dependencies]
-zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
+zenview-proto = { version = "0.2.0", path = "../zenview-proto" }
 iroh = "1.7"
 iroh-base = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }

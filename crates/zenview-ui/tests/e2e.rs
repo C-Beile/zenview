@@ -17,7 +17,7 @@ struct Be;
 impl zenview_ui::Backend for Be {
     fn host_available(&self) -> bool { true }
     fn host_port(&self) -> u16 { 1 }
-    fn connect(&self, _: &str, _: Option<u8>, _: bool) -> Result<(), String> { Ok(()) }
+    fn connect(&self, _: &str, _: Option<u8>, _: bool, _: Option<String>) -> Result<(), String> { Ok(()) }
     fn quit(&self) {}
 }
 
@@ -107,6 +107,16 @@ fn friends_use_only_their_own_devices() {
     assert!(snap.invite.is_none(), "Einladung ist verbraucht");
     let (_, st) = http(p, "GET", "/api/state", t, None, "");
     assert_eq!(st["client"]["hosts"].as_array().unwrap().len(), 1);
+
+    assert_eq!(st["preset"], "ausgewogen");
+    assert_eq!(http(p, "POST", "/api/settings/client", t, None, &json!({"key":"preset","value":"beste"}).to_string()).0, 200);
+    let (_, st) = http(p, "GET", "/api/state", t, None, "");
+    assert_eq!(st["preset"], "beste");
+    // Einladung ohne Namen = eigenes Gerät des Besitzers (dort sind mehr Geräte erlaubt)
+    assert_eq!(http(p, "POST", "/api/invite", t, None, "{}").0, 200);
+    let own = access.snapshot().friends.into_iter().find(|f| f.name == zenview_proto::access::OWNER).unwrap();
+    assert_eq!(own.max_devices, 10);
+    assert_eq!(http(p, "POST", "/api/friend/remove", t, None, &json!({"friend": zenview_proto::access::OWNER}).to_string()).0, 200);
 
     // --- Annas Gerät darf verbinden
     let c1 = Store::load_or_create_in(ui_dir.path(), "client").unwrap();

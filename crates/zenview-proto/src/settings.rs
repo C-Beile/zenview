@@ -51,6 +51,27 @@ fn save_file<T: Serialize>(name: &str, v: &T) -> Result<()> {
     Ok(())
 }
 
+/// Qualitätsstufe: ein Klick statt drei Zahlen (Bildrate, Bandbreite, Auflösung).
+pub struct Preset {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub hint: &'static str,
+    pub fps: u8,
+    pub bitrate_mbps: u32,
+    /// 0 = Originalauflösung
+    pub height: u32,
+}
+
+pub const PRESETS: [Preset; 3] = [
+    Preset { key: "sparsam", label: "Sparsam", hint: "für WLAN und unterwegs", fps: 60, bitrate_mbps: 10, height: 720 },
+    Preset { key: "ausgewogen", label: "Ausgewogen", hint: "passt fast immer", fps: 60, bitrate_mbps: 30, height: 0 },
+    Preset { key: "beste", label: "Beste", hint: "Heimnetz mit Kabel", fps: 120, bitrate_mbps: 60, height: 0 },
+];
+
+pub fn preset_of(fps: u8, bitrate_mbps: u32, height: u32) -> Option<&'static Preset> {
+    PRESETS.iter().find(|p| (p.fps, p.bitrate_mbps, p.height) == (fps, bitrate_mbps, height))
+}
+
 // ---------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -132,6 +153,10 @@ impl ClientSettings {
             "fullscreen" => self.fullscreen = parse_bool(v)?,
             "capture_mouse_on_connect" => self.capture_mouse_on_connect = parse_bool(v)?,
             "immersive" => self.immersive = parse_bool(v)?,
+            "preset" => {
+                let p = PRESETS.iter().find(|p| p.key == v).ok_or_else(|| Error::Config("preset: sparsam, ausgewogen oder beste".into()))?;
+                (self.fps, self.bitrate_mbps, self.resolution_height) = (p.fps, p.bitrate_mbps, p.height);
+            }
             "clipboard" => self.clipboard = parse_bool(v)?,
             "reconnect" => self.reconnect = parse_bool(v)?,
             "cmd_as_ctrl" => self.cmd_as_ctrl = parse_bool(v)?,
@@ -345,6 +370,13 @@ mod tests {
         assert!(s.autostart && !s.tray);
         assert!(s.set("autostart", "vielleicht").is_err());
         let keys: Vec<_> = s.entries().iter().map(|e| e.key).collect();
+        for p in &PRESETS {
+            let mut c = ClientSettings::default();
+            c.set("preset", p.key).unwrap();
+            assert_eq!(preset_of(c.fps, c.bitrate_mbps, c.resolution_height).unwrap().key, p.key);
+        }
+        let d = ClientSettings::default();
+        assert_eq!(preset_of(d.fps, d.bitrate_mbps, d.resolution_height).unwrap().key, "ausgewogen", "Standard ist eine der Stufen");
         for k in ["tray", "autostart", "start_hidden", "vdisplay"] {
             assert!(keys.contains(&k), "{k}");
         }

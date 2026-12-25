@@ -9,10 +9,11 @@ use serde_json::{json, Value};
 use std::io::Read;
 use std::net::UdpSocket;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zenview_proto::access::{AccessController, ApprovalMode};
 use zenview_proto::clientnet;
-use zenview_proto::settings::{ClientSettings, Entry, HostSettings};
+use zenview_proto::discover::{self, Found};
+use zenview_proto::settings::{preset_of, ClientSettings, Entry, HostSettings, PRESETS};
 use zenview_proto::store::Store;
 
 pub mod reach;
@@ -28,10 +29,9 @@ const ASSETS: &[(&str, &str, &str)] = &[
     ("/css/app.css", include_str!("../web/css/app.css"), "text/css; charset=utf-8"),
     ("/js/theme.js", include_str!("../web/js/theme.js"), "application/javascript; charset=utf-8"),
     ("/js/core.js", include_str!("../web/js/core.js"), "application/javascript; charset=utf-8"),
-    ("/js/connect.js", include_str!("../web/js/connect.js"), "application/javascript; charset=utf-8"),
-    ("/js/host.js", include_str!("../web/js/host.js"), "application/javascript; charset=utf-8"),
-    ("/js/setup.js", include_str!("../web/js/setup.js"), "application/javascript; charset=utf-8"),
-    ("/js/friends.js", include_str!("../web/js/friends.js"), "application/javascript; charset=utf-8"),
+    ("/js/computers.js", include_str!("../web/js/computers.js"), "application/javascript; charset=utf-8"),
+    ("/js/this.js", include_str!("../web/js/this.js"), "application/javascript; charset=utf-8"),
+    ("/js/virtual.js", include_str!("../web/js/virtual.js"), "application/javascript; charset=utf-8"),
     ("/js/settings.js", include_str!("../web/js/settings.js"), "application/javascript; charset=utf-8"),
     ("/js/help.js", include_str!("../web/js/help.js"), "application/javascript; charset=utf-8"),
     ("/js/main.js", include_str!("../web/js/main.js"), "application/javascript; charset=utf-8"),
@@ -43,13 +43,14 @@ fn asset(url: &str) -> Option<(&'static str, &'static str)> {
 
 /// Was die Oberfläche von der umgebenden Anwendung braucht.
 pub trait Backend: Send + Sync + 'static {
-    /// Kann dieser Rechner hosten (Windows mit Capture/Encoder)?
+    /// Kann dieser Rechner hosten (Windows oder macOS)?
     fn host_available(&self) -> bool;
     fn host_port(&self) -> u16;
     /// Öffnet ein Stream-Fenster zum gekoppelten Host `host_name`.
     /// `monitor` = Host-Monitor (Index); None = gespeicherte Einstellung.
     /// `all` = zusätzlich alle weiteren Monitore des Hosts in eigenen Fenstern öffnen.
-    fn connect(&self, host_name: &str, monitor: Option<u8>, all: bool) -> Result<(), String>;
+    /// `addr` = im eigenen Netzwerk gefundene Adresse, die zuerst versucht werden soll.
+    fn connect(&self, host_name: &str, monitor: Option<u8>, all: bool, addr: Option<String>) -> Result<(), String>;
     /// Bildschirme dieses PCs (nur wenn er hosten kann): [{index,name,width,height,hz,primary}]
     fn host_monitors(&self) -> Vec<Value> {
         Vec::new()
@@ -86,6 +87,18 @@ pub trait Backend: Send + Sync + 'static {
         let _ = (components, install);
         Err("Die Einrichtung gibt es nur unter Windows.".into())
     }
+    /// Nur macOS: (Bildschirmaufnahme erlaubt, Steuern erlaubt). `None` = hier nicht nötig.
+    fn permissions(&self) -> Option<(bool, bool)> {
+        None
+    }
+    /// Fragt nach einer Erlaubnis (`"screen"` / `"control"`) und öffnet die passende Systemeinstellung.
+    fn request_permission(&self, which: &str) {
+        let _ = which;
+    }
+    /// Beendet die Anwendung und startet sie neu.
+    fn restart(&self) {}
+    /// Holt das Programmfenster nach vorn (falls die Anwendung ein eigenes hat).
+    fn show_window(&self) {}
     /// Beendet die ganze Anwendung.
     fn quit(&self);
     /// Erreichbarkeit aus dem Internet (UPnP/CGNAT/Tailscale), falls die Anwendung sie ermittelt.
@@ -111,6 +124,15 @@ pub struct Ui {
     backend: Arc<dyn Backend>,
     token: String,
     port: u16,
+    lan: Arc<Mutex<Lan>>,
+}
+
+/// Im eigenen Netzwerk gefundene Hosts; gesucht wird nur, solange die Oberfläche offen ist.
+#[derive(Default)]
+struct Lan {
+    found: Vec<(Instant, Found)>,
+    last_scan: Option<Instant>,
+    busy: bool,
 }
 
 pub struct Running {
@@ -135,7 +157,7 @@ pub fn start(access: Arc<AccessController>, client: Store, backend: Arc<dyn Back
         rand::rngs::OsRng.fill_bytes(&mut b);
         hex::encode(b)
     };
-    let ui = Arc::new(Ui { access, client: Mutex::new(client), backend, token: token.clone(), port });
+    let ui = Arc::new(Ui { access, client: Mutex::new(client), backend, token: token.clone(), port, lan: Default::default() });
     let server = Arc::new(server);
     {
         let (ui, server) = (ui.clone(), server.clone());
@@ -263,7 +285,9 @@ impl Ui {
             (false, "/api/state") => Ok(self.state()),
             (true, "/api/invite") => {
                 let ttl = Duration::from_secs(b.ttl_s.unwrap_or(120).clamp(30, 900));
-                self.access.create_invite(&b.friend, ttl).map_err(e)?;
+                // Ohne Namen: ein eigenes Gerät des Besitzers
+                let who = if b.friend.trim().is_empty() { zenview_proto::access::OWNER } else { &b.friend };
+                self.access.create_invite(who, ttl).map_err(e)?;
                 Ok(json!({}))
             }
             (true, "/api/invite/cancel") => {
@@ -363,6 +387,7 @@ impl Ui {
                 Ok(json!({}))
             }
             (true, "/api/client/rename") => {
+                self.reload_client();
                 self.client.lock().unwrap().set_name(&b.name).map_err(e)?;
                 Ok(json!({}))
             }
@@ -371,9 +396,11 @@ impl Ui {
                 let mut fresh = Store::load_or_create("client").map_err(e)?;
                 let host = clientnet::pair(&b.addr, &b.pin, &mut fresh).map_err(e)?;
                 *self.client.lock().unwrap() = fresh;
+                self.lan.lock().unwrap().last_scan = None;
                 Ok(json!({ "host": host }))
             }
             (true, "/api/client/forget") => {
+                self.reload_client();
                 let removed = self.client.lock().unwrap().remove_peer(&b.name).map_err(e)?;
                 if removed {
                     zenview_proto::monitors::forget(&b.name);
@@ -384,10 +411,13 @@ impl Ui {
                 }
             }
             (true, "/api/client/connect") => {
-                if self.client.lock().unwrap().find_by_name(&b.name).is_none() {
-                    return Err("Host nicht gefunden".into());
-                }
-                self.backend.connect(&b.name, b.monitor, b.all)?;
+                let id = {
+                    let c = self.client.lock().unwrap();
+                    let p = c.find_by_name(&b.name).ok_or("Computer nicht gefunden")?;
+                    c.peer_key(p).map(|k| discover::host_id(&k)).unwrap_or_default()
+                };
+                let addr = self.lan.lock().unwrap().found.iter().find(|(_, f)| f.id == id).map(|(_, f)| f.addr.clone());
+                self.backend.connect(&b.name, b.monitor, b.all, addr)?;
                 zenview_proto::monitors::remember(&b.name, b.monitor, b.all);
                 Ok(json!({}))
             }
@@ -427,6 +457,22 @@ impl Ui {
                 self.backend.vdisplay_remove(b.monitor.map(|m| m as usize))?;
                 Ok(json!({}))
             }
+            (true, "/api/permission") => {
+                self.backend.request_permission(&b.key);
+                Ok(json!({}))
+            }
+            (true, "/api/show") => {
+                self.backend.show_window();
+                Ok(json!({}))
+            }
+            (true, "/api/restart") => {
+                let be = self.backend.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    be.restart();
+                });
+                Ok(json!({}))
+            }
             (true, "/api/quit") => {
                 let be = self.backend.clone();
                 std::thread::spawn(move || {
@@ -439,16 +485,51 @@ impl Ui {
         }
     }
 
+    /// Stream-Fenster (eigene Prozesse) ergänzen die Datei, z. B. um die Netz-Adresse eines Hosts.
+    fn reload_client(&self) {
+        if let Ok(s) = Store::load_or_create("client") {
+            *self.client.lock().unwrap() = s;
+        }
+    }
+
+    /// Stößt bei Bedarf eine neue Suche im Netzwerk an und liefert, was in den letzten 15 s geantwortet hat (ohne uns selbst).
+    fn lan(&self) -> Vec<Found> {
+        let mut g = self.lan.lock().unwrap();
+        g.found.retain(|(t, _)| t.elapsed() < Duration::from_secs(15));
+        if !g.busy && g.last_scan.map(|t| t.elapsed() > Duration::from_secs(4)).unwrap_or(true) {
+            g.busy = true;
+            g.last_scan = Some(Instant::now());
+            let lan = self.lan.clone();
+            let own = self.access.keys().map(|k| discover::host_id(&k.public)).unwrap_or_default();
+            std::thread::spawn(move || {
+                let list = discover::scan(Duration::from_millis(800));
+                let mut g = lan.lock().unwrap();
+                for f in list.into_iter().filter(|f| f.id != own) {
+                    g.found.retain(|(_, x)| x.id != f.id);
+                    g.found.push((Instant::now(), f));
+                }
+                g.busy = false;
+            });
+        }
+        let mut v: Vec<Found> = g.found.iter().map(|(_, f)| f.clone()).collect();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v
+    }
+
     fn state(&self) -> Value {
         let snap = self.access.snapshot();
+        let lan = self.lan();
         let client = self.client.lock().unwrap();
+        let ids: Vec<String> = client.peers().iter().map(|p| client.peer_key(p).map(|k| discover::host_id(&k)).unwrap_or_default()).collect();
         let recent = zenview_proto::monitors::recent_all();
         let mut hosts: Vec<Value> = client
             .peers()
             .iter()
-            .map(|p| {
+            .zip(&ids)
+            .map(|(p, id)| {
+                let near = lan.iter().find(|f| f.id == *id);
                 let mons = zenview_proto::monitors::load(&p.name);
-                json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix, "monitors": mons, "recent": recent.get(&p.name) })
+                json!({ "name": p.name, "addr": p.addr, "last_seen_unix": p.last_seen_unix, "monitors": mons, "recent": recent.get(&p.name), "near": near.is_some(), "os": near.map(|f| f.os.clone()), "anywhere": p.link_addr.is_some() || p.addr.as_deref().map(clientnet::is_link_address).unwrap_or(false) })
             })
             .collect();
         // Zuletzt benutzter Host zuerst
@@ -457,6 +538,11 @@ impl Ui {
         let hs = HostSettings::load().unwrap_or_default();
         json!({
             "version": self.backend.version(),
+            "platform": discover::os_name(),
+            "permissions": self.backend.permissions().map(|(screen, control)| json!({ "screen": screen, "control": control })),
+            "lan": lan.iter().filter(|f| !ids.contains(&f.id)).collect::<Vec<_>>(),
+            "preset": preset_of(cs.fps, cs.bitrate_mbps, cs.resolution_height).map(|p| p.key),
+            "presets": PRESETS.iter().map(|p| json!({ "key": p.key, "label": p.label, "hint": p.hint })).collect::<Vec<_>>(),
             "host_available": self.backend.host_available(),
             "host_port": self.backend.host_port(),
             "addresses": local_addresses(),

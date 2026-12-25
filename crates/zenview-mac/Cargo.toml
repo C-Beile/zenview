@@ -1,0 +1,16 @@
+[package]
+name = "zenview-mac"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+description = "Zenview am Mac: Programmfenster, Menüleisten-Symbol, Erlaubnisse; auf anderen Systemen leer"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+log = "0.4.35"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-core-foundation = { version = "0.3", features = ["CFUserNotification"] }
+objc2-core-graphics = "0.3"
+objc2-web-kit = "0.3"
+dispatch2 = "0.3"

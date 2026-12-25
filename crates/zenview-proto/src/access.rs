@@ -63,6 +63,9 @@ struct SessionState {
     next_window: u64,
 }
 
+/// Unter diesem Namen stehen die eigenen Geräte des Besitzers.
+pub const OWNER: &str = "Ich";
+
 /// Höchstzahl gleichzeitiger Fenster eines Geräts.
 pub const MAX_WINDOWS: usize = 8;
 
@@ -231,6 +234,13 @@ impl AccessController {
             return Err(Error::Config("ungültiger Name (1–32 Zeichen, keine Steuerzeichen)".into()));
         }
         let friend = friend.trim();
+        if friend == OWNER {
+            let mut store = self.store.lock().unwrap();
+            if store.friend(OWNER).is_none() {
+                store.ensure_friend(OWNER)?;
+                store.update_friend(OWNER, |f| f.max_devices = 10)?;
+            }
+        }
         {
             let store = self.store.lock().unwrap();
             if let Some(f) = store.friend(friend) {
@@ -316,7 +326,10 @@ impl AccessController {
                 return Err("Gerätelimit dieses Freundes erreicht".into());
             }
         }
-        if *self.mode.lock().unwrap() == ApprovalMode::Ask && !self.wait_for_decision(PendingKind::Pair, &friend, &peer.name) {
+        // Eigene Geräte: die PIN steht nur hier auf dem Bildschirm und wird von derselben Person eingetippt – das genügt.
+        // Einladungen für andere werden verschickt und deshalb zusätzlich bestätigt.
+        let ask = *self.mode.lock().unwrap() == ApprovalMode::Ask && !friend.eq_ignore_ascii_case(OWNER);
+        if ask && !self.wait_for_decision(PendingKind::Pair, &friend, &peer.name) {
             return Err("am Host nicht zugelassen (keine Bestätigung innerhalb von 90 Sekunden oder abgelehnt)".into());
         }
         let r = self.store.lock().unwrap().add_device(&friend, &peer.name, &peer.public);

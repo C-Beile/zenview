@@ -8,7 +8,7 @@ description = "Zenview: Ton-Aufnahme/Wiedergabe über WASAPI (Windows) bzw. Core
 [dependencies]
 anyhow = "1.0.105"
 log = "0.4.35"
-zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
+zenview-proto = { version = "0.2.0", path = "../zenview-proto" }
 
 [target."cfg(windows)".dependencies]
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_Devices_FunctionDiscovery", "Win32_System_Variant"] }
@@ -18,4 +18,4 @@ cpal = "0.18"
 objc2-core-media = "0.3"
 objc2-core-audio-types = "0.3"
 objc2-core-foundation = "0.3"
-zenview-sck = { version = "0.1.0", path = "../zenview-sck" }
+zenview-sck = { version = "0.2.0", path = "../zenview-sck" }

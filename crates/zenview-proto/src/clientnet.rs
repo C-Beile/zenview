@@ -53,8 +53,7 @@ pub fn pair(addr: &str, pin: &str, store: &mut Store) -> Result<String> {
     let me = PeerInfo { public: store.keys()?.public, name: store.name().to_string() };
     let host = pair_initiator(&mut s, pin, &me)?;
     // Original-Adresse speichern (bei zv:… ändert sich der lokale Port bei jedem Start).
-    store.add_peer(&host.name, &host.public, Some(addr.trim().to_string()))?;
-    Ok(host.name)
+    store.add_peer(&host.name, &host.public, Some(addr.trim().to_string()))
 }
 
 pub struct Connection {
@@ -66,7 +65,9 @@ pub struct Connection {
 }
 
 pub fn connect(addr: SocketAddr, host_pub: &[u8; 32], keys: &Keys, hello: ClientHello) -> Result<Connection> {
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
+    // Im eigenen Netz antwortet ein Host sofort oder gar nicht (dann schnell die nächste Adresse versuchen).
+    let wait = if crate::discover::is_local(addr.ip()) { 2 } else { 5 };
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(wait))
         .map_err(|e| Error::Config(format!("Verbindung zu {addr} fehlgeschlagen: {e}. Läuft Zenview am Host? Firewall?")))?;
     s.set_read_timeout(Some(Duration::from_secs(20)))?;
     write_preamble(&mut s, Mode::Session)?;

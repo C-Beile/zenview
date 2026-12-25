@@ -1,4 +1,4 @@
-//! Autostart beim Anmelden: Wert `Zenview` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+//! Autostart beim Anmelden. Windows: Wert `Zenview` unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 //! Gilt nur für den aktuellen Benutzer, braucht keine Administratorrechte.
 
 #[cfg(windows)]
@@ -47,13 +47,60 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS: ein LaunchAgent im eigenen Benutzerordner (`~/Library/LaunchAgents`).
+#[cfg(target_os = "macos")]
+mod imp {
+    fn path(name: &str) -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(format!("Library/LaunchAgents/de.{}.app.plist", name.to_lowercase())))
+    }
+    pub fn current(name: &str) -> Option<String> {
+        super::plist_command(&std::fs::read_to_string(path(name)?).ok()?)
+    }
+    pub fn set(name: &str, value: &str) -> Result<(), String> {
+        let p = path(name).ok_or("kein Benutzerordner")?;
+        std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(p, super::plist(&format!("de.{}.app", name.to_lowercase()), value)).map_err(|e| e.to_string())
+    }
+    pub fn remove(name: &str) -> Result<(), String> {
+        match path(name).map(std::fs::remove_file) {
+            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Zerlegt `"Pfad mit Leerzeichen" --argument` (so baut es `run_value`).
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+fn split_command(v: &str) -> Vec<String> {
+    let v = v.trim();
+    let (exe, rest) = match v.strip_prefix('"').and_then(|r| r.split_once('"')) {
+        Some((e, r)) => (e.to_string(), r),
+        None => v.split_once(' ').map(|(a, b)| (a.to_string(), b)).unwrap_or((v.to_string(), "")),
+    };
+    std::iter::once(exe).chain(rest.split_whitespace().map(String::from)).collect()
+}
+
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+fn plist(label: &str, command: &str) -> String {
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let args: String = split_command(command).iter().map(|a| format!("    <string>{}</string>\n", esc(a))).collect();
+    format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<!-- {} -->\n<plist version=\"1.0\"><dict>\n  <key>Label</key><string>{label}</string>\n  <key>ProgramArguments</key><array>\n{args}  </array>\n  <key>RunAtLoad</key><true/>\n  <key>LimitLoadToSessionType</key><string>Aqua</string>\n</dict></plist>\n", esc(command).replace("--", "- -"))
+}
+
+/// Die eingetragene Kommandozeile (steht zum Vergleichen als Kommentar in der Datei).
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+fn plist_command(xml: &str) -> Option<String> {
+    let c = xml.split_once("<!-- ")?.1.split_once(" -->")?.0;
+    Some(c.replace("- -", "--").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     pub fn current(_: &str) -> Option<String> {
         None
     }
     pub fn set(_: &str, _: &str) -> Result<(), String> {
-        Err("Autostart gibt es nur unter Windows".into())
+        Err("Autostart gibt es nur unter Windows und macOS".into())
     }
     pub fn remove(_: &str) -> Result<(), String> {
         Ok(())
@@ -106,5 +153,20 @@ mod tests {
         assert_eq!(reconcile_as(n, None), Ok(true));
         assert_eq!(imp::current(n), None);
         assert_eq!(reconcile_as(n, None), Ok(false));
+    }
+}
+
+#[cfg(test)]
+mod plist_tests {
+    use super::*;
+
+    #[test]
+    fn launch_agent_roundtrip() {
+        let cmd = crate::run_value(std::path::Path::new("/Applications/Tom & Jerry/Zenview.app/Contents/MacOS/zenview"), true);
+        let x = plist("de.zenview.app", &cmd);
+        assert!(x.contains("<string>/Applications/Tom &amp; Jerry/Zenview.app/Contents/MacOS/zenview</string>"), "{x}");
+        assert!(x.contains("<string>--no-window</string>"));
+        assert_eq!(plist_command(&x).as_deref(), Some(cmd.as_str()), "sonst würde die Datei ständig neu geschrieben");
+        assert_eq!(split_command("zenview --a b"), vec!["zenview", "--a", "b"]);
     }
 }

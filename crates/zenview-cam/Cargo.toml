@@ -8,7 +8,7 @@ description = "Zenview: Webcam-Aufnahme (Client), JPEG-Wandlung und virtuelle Ka
 [dependencies]
 anyhow = "1.0.105"
 log = "0.4.35"
-zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
+zenview-proto = { version = "0.2.0", path = "../zenview-proto" }
 
 [target."cfg(windows)".dependencies]
 libloading = "0.9.1"

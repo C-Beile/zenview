@@ -24,6 +24,25 @@ jobs:
           ZENVIEW_REQUIRE_MAC: "1"
           ZENVIEW_E2E_OUT: ${{ github.workspace }}/e2e-out
         run: cargo test -p zenview-host -p zenview-clip -p zenview-audio -- --nocapture --test-threads=1
+      - name: Tests der Oberfläche und der Mac-Teile des Clients
+        run: cargo test -p zenview-client -p zenview-tray -p zenview-ui
+      - name: Programm bauen (Apple-Chip und Intel)
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --release -p zenview-app --target aarch64-apple-darwin
+          cargo build --release -p zenview-app --target x86_64-apple-darwin
+          scripts/mac-app.sh target/aarch64-apple-darwin/release/zenview target/x86_64-apple-darwin/release/zenview
+      - name: Durchlauf mit dem fertigen Paket (koppeln, streamen, neu verbinden)
+        timeout-minutes: 6
+        env:
+          OUT: ${{ github.workspace }}/e2e-out
+        run: scripts/mac-e2e.sh "$PWD/dist/Zenview.app/Contents/MacOS/zenview"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zenview-mac
+          path: Zenview-mac.zip
       - name: Ergebnisse
         if: always()
         uses: actions/upload-artifact@v4
@@ -33,8 +52,6 @@ jobs:
           if-no-files-found: ignore
   windows-build:
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -46,7 +63,7 @@ jobs:
           if ("v$v" -ne $tag) { Write-Host "FEHLER: Cargo.toml version=$v, RELEASE_TAG=$tag (beides gleichzeitig erhöhen)"; exit 1 }
       - run: cargo build --release --workspace
       - name: Windows-Unit-Tests (Host)
-        run: cargo test -p zenview-host --lib
+        run: cargo test -p zenview-host --lib; if ($LASTEXITCODE) { exit 1 }; cargo test -p zenview-clip
       - name: Windows-Tests Client (Anzeigewege auf D3D11)
         run: cargo test -p zenview-client -p zenview-audio -- --nocapture
       - name: Windows-Tests Tray und Autostart (Registry-Eintrag wirklich schreiben und löschen)
@@ -110,18 +127,27 @@ jobs:
         with:
           name: Zenview-portable
           path: Zenview-portable.zip
-      - name: GitHub-Release (wenn RELEASE_TAG auf main steht und es das Release noch nicht gibt)
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
-        env:
+  release:
+    # Erst wenn alle drei Systeme grün sind; nur auf main; nur, wenn es das Release aus RELEASE_TAG noch nicht gibt.
+    if: github.ref == 'refs/heads/main'
+    needs: [protokoll-tests, macos-build, windows-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Zenview-portable
+      - uses: actions/download-artifact@v4
+        with:
+          name: Zenview-mac
+      - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = (Get-Content RELEASE_TAG -ErrorAction SilentlyContinue | Select-Object -First 1)
-          if (-not $tag) { Write-Host "kein RELEASE_TAG - kein Release"; exit 0 }
-          $tag = $tag.Trim()
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) { Write-Host "Release $tag existiert bereits"; exit 0 }
-          $hash = (Get-FileHash Zenview-portable.zip -Algorithm SHA256).Hash.ToLower()
-          Set-Content SHA256.txt "$hash  Zenview-portable.zip"
-          gh release create $tag Zenview-portable.zip SHA256.txt --target "${{ github.sha }}" --title "Zenview $tag (Testversion)" --notes-file RELEASE_NOTES.md --prerelease
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          tag=$(head -1 RELEASE_TAG | tr -d '[:space:]')
+          [ -n "$tag" ] || { echo "kein RELEASE_TAG - kein Release"; exit 0; }
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release $tag existiert bereits"; exit 0; fi
+          mv Zenview-portable.zip Zenview-windows.zip
+          sha256sum Zenview-windows.zip Zenview-mac.zip | tee SHA256.txt
+          gh release create "$tag" Zenview-windows.zip Zenview-mac.zip SHA256.txt --target "$GITHUB_SHA" --title "Zenview $tag (Testversion)" --notes-file RELEASE_NOTES.md --prerelease

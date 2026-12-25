@@ -8,241 +8,48 @@
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<div class="app">
-<aside>
-  <div class="logo" style="color:var(--accent)"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="13" rx="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 8.2v4.6l4-2.3z" fill="currentColor"/><path d="M8 20.5h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Zen<b>view</b></span></div>
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="13" rx="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 8.2v4.6l4-2.3z" fill="currentColor"/><path d="M8 20.5h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Zenview</span></div>
   <nav id="nav">
-    <button data-t="connect" class="on">Verbinden</button>
-    <button data-t="host">Hosten</button>
-    <button data-t="settings">Optionen</button>
-    <button data-t="help">Hilfe</button>
-    <button data-t="info">Info</button>
+    <button data-t="computers" class="on">Computer</button>
+    <button data-t="this" id="nav-this">Dieser PC</button>
+    <button data-t="settings">Einstellungen</button>
   </nav>
-  <span id="hdrstate"></span>
-</aside>
-<div class="content">
+  <span id="state"></span>
+</header>
 <div id="banners"></div>
 <main>
 
-<section id="t-connect" class="on">
-  <div class="card hl" id="quick-card" style="display:none"></div>
-  <div class="card">
-    <h2>Meine Hosts</h2>
-    <p class="sub">Gekoppelte PCs. Ein Klick auf einen Bildschirm öffnet genau diesen.</p>
-    <div id="hosts"></div>
-  </div>
-  <div class="card">
-    <h2>Neuen Host koppeln</h2>
-    <p class="sub">Adresse und PIN bekommst du vom Besitzer des Host-PCs (Hosten → Einladung).</p>
-    <div class="row">
-      <input type="text" id="pair-addr" placeholder="Adresse: zv:… (Zenview-Netz) oder IP:Port" style="flex:2;min-width:220px">
-      <input type="text" id="pair-pin" placeholder="PIN (6 Ziffern)" maxlength="6" inputmode="numeric" style="width:150px">
-      <button class="btn" id="pair-go">Koppeln</button>
-    </div>
-    <div class="small muted" id="pair-note" style="margin-top:8px"></div>
-  </div>
-  <div class="card">
-    <h2>Dieses Gerät</h2>
-    <div class="row"><span class="muted">Gerätename:</span>
-      <input type="text" id="dev-name" maxlength="32" style="width:220px"><button class="btn sec small" id="dev-rename">Speichern</button></div>
-    <div class="small muted" style="margin-top:8px">Der geheime Schlüssel dieses Geräts ist an dein Windows-Benutzerkonto gebunden und kann nicht auf ein anderes Gerät kopiert werden.</div>
-  </div>
+<section id="t-computers" class="on">
+  <div class="top"><h1>Computer</h1><button class="btn" id="add">＋ Hinzufügen</button></div>
+  <div id="hosts"></div>
+  <div id="lan"></div>
 </section>
 
-<section id="t-host">
-  <div id="host-unavail" class="card" style="display:none"><h2>Hosten ist hier nicht verfügbar</h2><p class="sub">Hosten (Bildschirm teilen) funktioniert nur unter Windows. Die Verwaltung unten kannst du trotzdem ansehen.</p></div>
-  <div class="quickbar" id="quickbar">
-    <button class="btn small" id="qb-new">＋ Einladung erstellen</button>
-    <button class="btn sec small" id="qb-copy" disabled>Einladung kopieren</button>
-    <button class="btn sec small" id="qb-friends">Freunde &amp; Geräte</button>
-  </div>
-  <div class="card hl">
-    <div class="row sp">
-      <div><h2><span class="dot" id="host-dot"></span><span id="host-title">Hosten</span></h2>
-        <p class="sub" id="host-addr" style="margin:0"></p></div>
-      <label class="tog"><input type="checkbox" id="host-on"><span>Verbindungen annehmen</span></label>
-    </div>
-    <div style="margin-top:12px"><div class="row sp small" style="margin-bottom:6px"><b id="ready-title">Startklar</b><span id="ready-n" class="muted"></span></div>
-      <div class="bar"><i id="ready-bar" style="width:0"></i></div><div class="checks" id="ready"></div></div>
-  </div>
-  <div class="card" id="host-error" style="display:none"><h2><span class="dot bad"></span>Der Host-Server läuft nicht</h2><p class="sub" id="host-error-msg" style="margin:0"></p></div>
-  <div class="card" id="inv-card">
-    <h2>Freund einladen</h2>
-    <p class="sub">Jede Einladung gilt für genau eine Person und genau eine PIN. Die Person koppelt ihr Gerät damit einmalig – danach kommt nur dieses Gerät rein.</p>
-    <div id="invite-form" class="row">
-      <input type="text" id="inv-name" placeholder="Name des Freundes" maxlength="32" style="flex:1;min-width:200px" list="friend-names">
-      <datalist id="friend-names"></datalist>
-      <select id="inv-ttl"><option value="120">2 Minuten gültig</option><option value="300">5 Minuten gültig</option><option value="900" selected>15 Minuten gültig</option></select>
-      <button class="btn" id="inv-go">Einladung erstellen</button>
-    </div>
-    <div id="invite-box" style="display:none">
-      <div class="row" style="gap:22px"><div class="pin" id="inv-pin">------</div>
-        <div><div>Einladung für <b id="inv-for"></b></div>
-          <div class="small muted">noch <span id="inv-left"></span> s · <span id="inv-att"></span> Versuche übrig</div>
-          <div class="small" style="margin-top:6px">Adresse für den Freund (je nachdem, wo er ist):<div id="inv-addr"></div></div></div>
-        <div class="grow"></div><div class="row"><button class="btn sec" id="inv-cancel">Abbrechen</button></div></div>
-    </div>
-  </div>
-
-  <div class="card" id="friends-card">
-    <h2>Freunde &amp; Geräte</h2>
-    <p class="sub">Jedes Gerät gehört genau einem Freund. Gesperrte oder entfernte Geräte kommen nicht mehr rein.</p>
-    <div id="friends"></div>
-  </div>
-
-
-  <div class="card" id="mon-card">
-    <h2>Meine Bildschirme</h2>
-    <p class="sub" id="mon-sub"></p>
-    <div class="mons" id="host-mons"></div>
-    <p class="small muted" style="margin-top:10px">Zusätzliche (virtuelle) Bildschirme anlegen: <a href="#" id="to-vd">Optionen → Virtuelle Monitore</a></p>
-  </div>
-
-  <div class="card" id="reach-card">
-    <div class="row sp"><h2>Internet-Zugang</h2>
-      <div class="row"><button class="btn sec small" id="reach-retry">Erneut versuchen</button><button class="btn sec small" id="reach-lookup" title="Fragt api.ipify.org nach deiner öffentlichen IP – verrät sie diesem Dienst">Öffentliche IP ermitteln</button></div></div>
-    <p class="sub">Damit sich Freunde in anderen Netzwerken verbinden können.</p>
-    <div id="reach-status"></div>
-    <div id="reach-addrs" style="margin-top:10px"></div>
-  </div>
-
-  <div class="card" id="events-card" style="display:none">
-    <h2>Letzte Ereignisse</h2>
-    <div id="events" class="small"></div>
-  </div>
-
+<section id="t-this">
+  <div class="top"><h1 id="this-title">Dieser PC</h1><button class="btn" id="invite">＋ Gerät zulassen</button></div>
+  <div id="this-main"></div>
+  <div id="this-perms"></div>
+  <div id="this-devices"></div>
+  <div id="this-screens"></div>
+  <div id="this-vd"></div>
 </section>
 
 <section id="t-settings">
-  <div class="card">
-    <input type="search" id="set-q" placeholder="Alle Einstellungen durchsuchen …  (z. B. Ton, Tray, Bitrate)" autocomplete="off">
-    <div class="subnav" id="snav">
-      <button data-s="stream" class="on">Stream</button>
-      <button data-s="dev">Geräte &amp; Ton</button>
-      <button data-s="vd">Virtuelle Monitore</button>
-      <button data-s="host">Host</button>
-      <button data-s="look">Aussehen</button>
-      <button data-s="app">Start &amp; Tray</button>
-      <button data-s="setup">Einrichtung</button>
-      <button data-s="keys">Tasten</button>
-    </div>
-  </div>
-  <div id="set-panels">
-  <div class="spanel on" id="sp-stream">
-    <div class="card">
-      <div class="row sp"><div><h2>Stream</h2><p class="sub" style="margin:0">Gilt für deine nächsten Verbindungen. Bildrate, Bandbreite und Auflösung änderst du auch direkt im Stream-Dashboard.</p></div>
-        <button class="btn sec small" id="cs-reset">Auf Standard</button></div>
-      <div id="set-stream"></div>
-    </div>
-  </div>
-  <div class="spanel" id="sp-dev">
-    <div class="card"><h2>Meine Geräte (Client)</h2>
-      <p class="sub">Welche Geräte dieses Computers du im Stream nutzt: Kopfhörer/Lautsprecher (Ausgabe), Mikrofon/Headset (Eingabe) und Kamera. „Standard“ = das, was Windows gerade als Standard hat.</p>
-      <div id="set-dev-c"></div></div>
-    <div class="card"><h2>Gäste an meinem PC (Host)</h2>
-      <p class="sub">Was Gäste an diesem PC dürfen: Ton hören, ihr Mikrofon in ein virtuelles Kabel sprechen, ihre Kamera als virtuelle Kamera zeigen.</p>
-      <div id="set-dev-h"></div>
-      <div id="audio-box" style="margin-top:12px"></div></div>
-  </div>
-  <div class="spanel" id="sp-vd">
-    <div class="card"><h2>Virtuelle Monitore</h2>
-      <p class="sub">Zusätzliche Bildschirme, die es am PC nicht gibt – auch ohne angeschlossenen Monitor. Freunde öffnen sie wie echte Bildschirme. Auflösung und Bildwiederholrate bestimmst du selbst. Einmal vorab einrichten (Administrator-Abfrage), danach geht alles ohne Admin.</p>
-      <div id="vd-box"></div></div>
-  </div>
-  <div class="spanel" id="sp-host">
-    <div class="card"><h2>Host</h2>
-      <p class="sub">Port, Bandbreite, Bildrate, Fehlerkorrektur und Netz-Einstellungen wirken nach einem Neustart von Zenview. „Verbindungen annehmen“ und „neue Geräte bestätigen“ sofort.</p>
-      <div id="set-host"></div></div>
-  </div>
-  <div class="spanel" id="sp-look">
-    <div class="card"><h2>Aussehen</h2>
-      <p class="sub">Wähle eine beliebige Akzentfarbe. Die dunklen Flächen nehmen ihren Farbton an, so bleibt alles einheitlich. Zu dunkle oder zu helle Farben werden automatisch lesbar gemacht. Stream-Fenster übernehmen die Farbe beim nächsten Öffnen.</p>
-      <div class="row" style="gap:10px;flex-wrap:wrap" id="swatches"></div>
-      <div class="row" style="margin-top:14px;gap:12px"><label class="row" style="gap:8px">Eigene Farbe <input type="color" id="accent-pick" value="#7c5cc4"></label>
-        <span class="small muted" id="accent-hex"></span><button class="btn sec small" id="accent-reset">Auf Standard</button></div>
-    </div>
-  </div>
-  <div class="spanel" id="sp-app">
-    <div class="card"><h2>Start &amp; Tray</h2>
-      <p class="sub">Wie sich Zenview in Windows verhält. Alles nur für dein Benutzerkonto, ohne Administratorrechte.</p>
-      <div id="set-app"></div></div>
-  </div>
-  <div class="spanel" id="sp-setup">
-    <div class="card" id="setup-card">
-    <h2>Einmalige Einrichtung <span class="tag">optional</span></h2>
-    <p class="sub">Zenview läuft ohne Administratorrechte. Für zwei Zusatzfunktionen braucht Windows einmalig eine Erlaubnis; danach nie wieder. Du siehst vorher genau, was installiert wird.</p>
-    <div id="setup-box"></div>
-  </div>
-
-  </div>
-  <div class="spanel" id="sp-keys">
-    <div class="card">
-      <h2>Tastenkombinationen im Stream-Fenster</h2>
-      <p class="sub">Gelten im Stream-Fenster und werden nicht an den Host weitergegeben. Das Dashboard öffnest du auch mit einem Klick auf die Statuskapsel oben im Fenster.</p>
-    <div class="keys">
-      <div class="key"><span>Dashboard auf-/zuklappen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>D</kbd></span></div>
-      <div class="key"><span>Maus fangen / lösen (im Immersiv-Modus: Immersiv verlassen)</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd></span></div>
-      <div class="key"><span>Immersiv an / aus (Windows-Taste &amp; Alt+Tab zum Host)</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>I</kbd></span></div>
-      <div class="key"><span>Vollbild</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd></span></div>
-      <div class="key"><span>Ton stumm / laut</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></span></div>
-      <div class="key"><span>Mein Mikrofon an / aus</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd></span></div>
-      <div class="key"><span>Meine Kamera an / aus</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd></span></div>
-      <div class="key"><span>Weiteren Bildschirm öffnen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></span></div>
-      <div class="key"><span>Dieses Fenster trennen</span><span><kbd>Strg</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd></span></div>
-    </div>
-      <div class="small muted" style="margin-top:10px">Die Tastenkombinationen sind fest eingebaut, ändern kann man sie noch nicht.</div>
-    </div>
-  </div>
-  </div>
-</section>
-
-<section id="t-help">
-  <div class="card">
-    <h2>Hilfe &amp; Suche</h2>
-    <p class="sub">Suche nach einem Thema oder einer Einstellung, z. B. „Ton“, „Tray“, „virtuell“, „PIN“. Tipp: <kbd>/</kbd> springt in die Suche.</p>
-    <input type="search" id="help-q" placeholder="Wonach suchst du?" autocomplete="off">
-    <div id="help-res"></div>
-  </div>
-</section>
-
-<section id="t-info">
-  <div class="card">
-    <h2>Zenview <span class="muted small" id="ver"></span></h2>
-    <p class="sub">Eigener Remote-Desktop mit Ende-zu-Ende-Verschlüsselung. Läuft portabel, ohne Admin-Rechte.</p>
-    <h3>Leiste am Host</h3>
-    <ul class="plain"><li>Solange jemand verbunden ist, zeigt der Host oben eine Leiste (verschiebbar, in der Größe änderbar). <b>Eingaben sperren</b>: der Gast sieht weiter zu, kann aber nichts bedienen. <b>Trennen</b>: beendet sofort.</li></ul>
-    <h3>Sicherheit</h3>
-    <ul class="plain">
-      <li>Jede Sitzung ist Ende-zu-Ende verschlüsselt (Noise IK, ChaCha20-Poly1305). Im Zenview-Netz können Relay-Server nur verschlüsselte Pakete sehen (sie erfahren IP-Adressen und die Zenview-Netz-Adresse).</li>
-      <li>Nur gekoppelte Geräte kommen herein; jedes Gerät gehört genau einem Freund.</li>
-      <li>Der Schlüssel eines Geräts ist per Windows-DPAPI an Gerät und Benutzerkonto gebunden.</li>
-      <li>Es ist immer nur ein Gerät gleichzeitig verbunden – dieses Gerät darf aber mehrere Fenster (je ein Bildschirm) öffnen.</li>
-      <li>Mikrofon und Kamera des Gastes sind standardmäßig <b>aus</b> und lassen sich im Stream jederzeit ausschalten. Virtuelle Monitore legt ein Gast nur an, wenn der Host es erlaubt (oder jedes Mal bestätigt).</li>
-    </ul>
-    <h3>Bekannte Grenzen</h3>
-    <ul class="plain">
-      <li>Die virtuelle Kamera ist experimentell und braucht Windows 11.</li>
-      <li>Ein eigener Zenview-Audiotreiber ist nicht enthalten (ein signierter Treiber braucht ein Microsoft-Entwicklerkonto). Für das Gast-Mikrofon nutzt du ein virtuelles Audiokabel wie VB-CABLE.</li>
-      <li>Automatische Suche im LAN gibt es noch nicht: Adresse bitte manuell eingeben.</li>
-      <li>Wenn du Fehler siehst: <code>zenview-data\zenview.log</code> enthält die Details.</li>
-    </ul>
-    <h3>Daten</h3><div class="small muted" id="cfgdir"></div>
-  </div>
-  <div class="card"><div class="row sp"><div><h2>Zenview beenden</h2><p class="sub" style="margin:0">Beendet auch das Hosten.</p></div><button class="btn bad" id="quit">Beenden</button></div></div>
+  <div class="top"><h1>Einstellungen</h1><input type="search" id="set-q" placeholder="Suchen oder Frage stellen …" autocomplete="off"></div>
+  <div id="set-body"></div>
 </section>
 
 </main>
-</div>
-</div>
+<div id="modal" hidden><div class="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="toast"></div>
 <script src="/js/theme.js"></script>
 <script src="/js/core.js"></script>
-<script src="/js/connect.js"></script>
-<script src="/js/host.js"></script>
-<script src="/js/setup.js"></script>
-<script src="/js/friends.js"></script>
-<script src="/js/settings.js"></script>
+<script src="/js/computers.js"></script>
+<script src="/js/this.js"></script>
+<script src="/js/virtual.js"></script>
 <script src="/js/help.js"></script>
+<script src="/js/settings.js"></script>
 <script src="/js/main.js"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 //!
 //! * ohne Argumente: startet (oder öffnet) die Oberfläche; Hosten läuft im Hintergrund mit
 //! * `connect <Host>`: Stream-Fenster (wird von der Oberfläche als Unterprozess gestartet)
-//! * Linux: nur Oberfläche zum Testen (Hosten/Streamen gibt es nur unter Windows)
+//! * Linux: nur Oberfläche zum Testen (Hosten/Streamen gibt es unter Windows und macOS)
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
@@ -44,7 +44,9 @@ fn show_error(msg: &str) {
             MessageBoxW(None, PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_OK | MB_ICONERROR);
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    zenview_mac::alert("Zenview", msg);
+    #[cfg(not(any(windows, target_os = "macos")))]
     eprintln!("{msg}");
 }
 
@@ -52,6 +54,12 @@ fn init_logging() {
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,iroh=warn,iroh_relay=warn,noq=warn,tracing=warn,netwatch=warn,portmapper=warn,swarm_discovery=warn,hickory_resolver=warn,hickory_proto=warn"));
     b.format_timestamp_millis();
     let _ = std::fs::create_dir_all(config_dir());
+    #[cfg(unix)]
+    {
+        // Enthält Schlüssel und Zugangstoken: nur für den eigenen Benutzer lesbar.
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(config_dir(), std::fs::Permissions::from_mode(0o700));
+    }
     let path = config_dir().join("zenview.log");
     if std::fs::metadata(&path).map(|m| m.len() > 2_000_000).unwrap_or(false) {
         let _ = std::fs::rename(&path, config_dir().join("zenview.old.log"));
@@ -69,7 +77,6 @@ struct AppBackend {
     quit_tx: Sender<()>,
     reach: Option<Arc<zenview_ui::reach::Reach>>,
     link: Arc<Mutex<Option<Arc<zenview_link::Link>>>>,
-    #[cfg(windows)]
     monitor_cache: Mutex<(std::time::Instant, Vec<serde_json::Value>)>,
 }
 
@@ -84,32 +91,61 @@ impl zenview_ui::Backend for AppBackend {
         self.port
     }
     fn host_monitors(&self) -> Vec<serde_json::Value> {
-        #[cfg(windows)]
-        {
-            // Bildschirme ändern sich selten; die Abfrage ist aber nicht ganz billig → kurz zwischenspeichern.
-            let mut c = self.monitor_cache.lock().unwrap();
-            if c.0.elapsed() > std::time::Duration::from_secs(4) || c.1.is_empty() {
-                if let Ok(list) = zenview_host::gfx::enumerate_monitors() {
-                    c.1 = list
-                        .iter()
-                        .map(|m| serde_json::json!({ "index": m.index, "name": m.name, "width": m.width(), "height": m.height(), "hz": m.refresh_hz, "primary": m.rect.left == 0 && m.rect.top == 0, "virt": m.virt }))
-                        .collect();
-                }
-                c.0 = std::time::Instant::now();
+        if !self.host {
+            return Vec::new();
+        }
+        // Bildschirme ändern sich selten; die Abfrage ist aber nicht ganz billig → kurz zwischenspeichern.
+        let mut c = self.monitor_cache.lock().unwrap();
+        if c.0.elapsed() > Duration::from_secs(4) || c.1.is_empty() {
+            if let Ok(list) = zenview_host::platform::monitors() {
+                c.1 = list
+                    .iter()
+                    .map(|m| serde_json::json!({ "index": m.index, "name": m.name, "width": m.width, "height": m.height, "hz": m.refresh_hz, "primary": m.x == 0 && m.y == 0, "virt": m.virt }))
+                    .collect();
             }
-            c.1.clone()
+            c.0 = std::time::Instant::now();
         }
-        #[cfg(not(windows))]
-        {
-            Vec::new()
-        }
+        c.1.clone()
     }
-    fn connect(&self, host_name: &str, monitor: Option<u8>, all: bool) -> Result<(), String> {
+    fn permissions(&self) -> Option<(bool, bool)> {
+        #[cfg(target_os = "macos")]
+        return Some(zenview_mac::permissions());
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+    fn request_permission(&self, which: &str) {
+        #[cfg(target_os = "macos")]
+        match which {
+            "screen" => zenview_mac::request_screen(),
+            "control" => zenview_mac::request_control(),
+            _ => {}
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = which;
+    }
+    fn restart(&self) {
+        #[cfg(target_os = "macos")]
+        zenview_mac::relaunch();
         #[cfg(windows)]
+        if let Ok(exe) = std::env::current_exe() {
+            // Kurz warten, bis dieses Programm beendet ist und den Port freigegeben hat.
+            let _ = std::process::Command::new(exe).arg("--after").arg(std::process::id().to_string()).spawn();
+        }
+        self.quit();
+    }
+    fn show_window(&self) {
+        #[cfg(target_os = "macos")]
+        zenview_mac::show_window();
+    }
+    fn connect(&self, host_name: &str, monitor: Option<u8>, all: bool, addr: Option<String>) -> Result<(), String> {
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let mut cmd = std::process::Command::new(&exe);
             cmd.arg("connect").arg(host_name);
+            // Gilt auch für alle weiteren Fenster, die dieses Fenster selbst öffnet (Umgebung wird vererbt).
+            let addr = addr.unwrap_or_default();
+            cmd.env("ZENVIEW_HOST_ADDR", &addr);
             if let Some(m) = monitor {
                 cmd.arg("--monitor").arg(m.to_string());
             }
@@ -125,7 +161,7 @@ impl zenview_ui::Backend for AppBackend {
                 std::thread::spawn(move || {
                     for (k, n) in others.into_iter().enumerate() {
                         std::thread::sleep(std::time::Duration::from_millis(900));
-                        let child = std::process::Command::new(&exe).arg("connect").arg(&host).arg("--monitor").arg(n.to_string()).arg("--secondary").arg("--slot").arg((k + 1).to_string()).spawn();
+                        let child = std::process::Command::new(&exe).env("ZENVIEW_HOST_ADDR", &addr).arg("connect").arg(&host).arg("--monitor").arg(n.to_string()).arg("--secondary").arg("--slot").arg((k + 1).to_string()).spawn();
                         if let Ok(mut c) = child {
                             std::thread::spawn(move || {
                                 let _ = c.wait();
@@ -136,10 +172,10 @@ impl zenview_ui::Backend for AppBackend {
             }
             Ok(())
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
-            let _ = (host_name, monitor, all);
-            Err("Streamen ist nur unter Windows möglich (hier läuft nur die Oberfläche zum Testen).".into())
+            let _ = (host_name, monitor, all, addr);
+            Err("Streamen ist nur unter Windows und macOS möglich (hier läuft nur die Oberfläche zum Testen).".into())
         }
     }
     fn audio_info(&self) -> serde_json::Value {
@@ -311,7 +347,8 @@ impl zenview_ui::Backend for AppBackend {
     }
 }
 
-/// Öffnet die Oberfläche als schlankes App-Fenster (Edge/Chrome), sonst im Standardbrowser.
+/// Öffnet die Oberfläche als schlankes App-Fenster (Edge/Chrome), sonst im Standardbrowser. (Am Mac gibt es ein eigenes Fenster.)
+#[cfg(not(target_os = "macos"))]
 fn open_window(url: &str) {
     #[cfg(windows)]
     {
@@ -339,7 +376,7 @@ fn open_window(url: &str) {
         }
         let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         println!("Zenview-Oberfläche: {url}");
     }
@@ -350,7 +387,7 @@ fn install_crash_log() {
     std::panic::set_hook(Box::new(|info| {
         let bt = std::backtrace::Backtrace::force_capture();
         log::error!("ABSTURZ (Panik): {info}\n{bt}");
-        show_error(&format!("Zenview ist abgestürzt:\n\n{info}\n\nDetails stehen in zenview.log (Ordner zenview-data neben der EXE)."));
+        show_error(&format!("Zenview ist abgestürzt:\n\n{info}\n\nDetails stehen in {}", config_dir().join("zenview.log").display()));
     }));
     #[cfg(windows)]
     unsafe {
@@ -416,11 +453,15 @@ fn main() {
     }
 
     // Stream-Fenster / Kommandozeilen-Client
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if matches!(args.first().map(String::as_str), Some("connect" | "pair" | "devices" | "unpair" | "settings")) {
         link_resolver(false);
         if let Err(e) = zenview_client::run_cli() {
-            show_error(&format!("Verbindung fehlgeschlagen:\n\n{e:#}"));
+            if args[0] == "connect" {
+                show_error(&format!("Verbindung fehlgeschlagen:\n\n{e:#}"));
+            } else {
+                eprintln!("{e:#}");
+            }
             std::process::exit(1);
         }
         return;
@@ -452,35 +493,33 @@ fn pick_port(start: u16) -> u16 {
     start
 }
 
-/// Tray-Symbol und Autostart folgen den Einstellungen `tray`, `autostart`, `start_hidden`
+/// Tray-Symbol (Windows), Autostart und Wachhalten folgen den Einstellungen
 /// (alle zwei Sekunden abgeglichen, damit Änderungen in der Oberfläche sofort wirken).
-#[cfg(windows)]
-fn spawn_shell_integration(url: String, access: Arc<AccessController>, quit: std::sync::mpsc::Sender<()>, started_hidden: bool) {
-    let quit = Mutex::new(quit);
+#[cfg(any(windows, target_os = "macos"))]
+fn spawn_shell_integration(url: String, access: Arc<AccessController>, quit: Sender<()>) {
+    #[cfg(target_os = "macos")]
+    let _ = (&url, &access, &quit); // das Menüleisten-Symbol gehört am Mac zum Haupt-Thread (zenview_mac::run)
+    #[cfg(windows)]
+    let cbs = {
+        let (a1, a2) = (access.clone(), access.clone());
+        let quit = Mutex::new(quit);
+        zenview_tray::Callbacks {
+            open: Arc::new(move || open_window(&url)),
+            hosting: Arc::new(move || a1.hosting_enabled()),
+            set_hosting: Arc::new(move |on| set_hosting(&a2, on)),
+            quit: Arc::new(move || {
+                let _ = quit.lock().unwrap().send(());
+            }),
+        }
+    };
     let _ = std::thread::Builder::new().name("shell".into()).spawn(move || {
-        let cbs = {
-            let url = url.clone();
-            let (a1, a2) = (access.clone(), access.clone());
-            zenview_tray::Callbacks {
-                open: Arc::new(move || open_window(&url)),
-                hosting: Arc::new(move || a1.hosting_enabled()),
-                set_hosting: Arc::new(move |on| {
-                    a2.set_hosting_enabled(on);
-                    if let Ok(mut s) = HostSettings::load() {
-                        s.hosting_enabled = on;
-                        let _ = s.save();
-                    }
-                }),
-                quit: Arc::new(move || {
-                    let _ = quit.lock().unwrap().send(());
-                }),
-            }
-        };
-        let mut tray: Option<zenview_tray::Tray> = None;
-        let mut tray_failed = false;
+        #[cfg(windows)]
+        let (mut tray, mut tray_failed): (Option<zenview_tray::Tray>, bool) = (None, false);
+        let mut awake: Option<zenview_host::platform::Awake> = None;
         let mut last_autostart_err = String::new();
         loop {
             let hs = HostSettings::load().unwrap_or_default();
+            #[cfg(windows)]
             if hs.tray && tray.is_none() && !tray_failed {
                 tray = zenview_tray::Tray::start(cbs.clone());
                 if tray.is_none() {
@@ -491,29 +530,73 @@ fn spawn_shell_integration(url: String, access: Arc<AccessController>, quit: std
                 tray_failed = false;
                 tray = None; // Drop entfernt das Symbol
             }
-            let wanted = if hs.autostart {
-                std::env::current_exe().ok().map(|e| zenview_tray::run_value(&e, hs.start_hidden && hs.tray))
-            } else {
-                None
-            };
+            if hs.keep_awake && awake.is_none() {
+                awake = Some(zenview_host::platform::Awake::new(false));
+            } else if !hs.keep_awake {
+                awake = None;
+            }
+            let hidden = hs.start_hidden && (hs.tray || cfg!(target_os = "macos"));
+            let wanted = if hs.autostart { std::env::current_exe().ok().map(|e| zenview_tray::run_value(&e, hidden)) } else { None };
             match zenview_tray::autostart::reconcile(wanted.as_deref()) {
                 Ok(true) => log::info!("Autostart: {}", wanted.as_deref().unwrap_or("entfernt")),
                 Ok(false) => {}
-                Err(e) => {
-                    if e != last_autostart_err {
-                        log::error!("Autostart: {e}");
-                        last_autostart_err = e;
-                    }
+                Err(e) if e != last_autostart_err => {
+                    log::error!("Autostart: {e}");
+                    last_autostart_err = e;
                 }
+                Err(_) => {}
             }
-            let _ = started_hidden;
             std::thread::sleep(Duration::from_secs(2));
         }
     });
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn set_hosting(access: &AccessController, on: bool) {
+    access.set_hosting_enabled(on);
+    if let Ok(mut s) = HostSettings::load() {
+        s.hosting_enabled = on;
+        let _ = s.save();
+    }
+}
+
+/// Antwortet im eigenen Netzwerk auf „wer ist da?“, solange die Einstellungen es erlauben.
+fn spawn_discovery(access: Arc<AccessController>, port: u16) {
+    use zenview_proto::discover::{self, Found};
+    let _ = std::thread::Builder::new().name("discover".into()).spawn(move || {
+        let Ok(keys) = access.keys() else { return };
+        let id = discover::host_id(&keys.public);
+        let me = move || {
+            let on = access.hosting_enabled() && HostSettings::load().map(|s| s.discoverable).unwrap_or(true);
+            on.then(|| Found { name: access.host_name(), id: id.clone(), os: discover::os_name().into(), port, addr: String::new() })
+        };
+        if let Err(e) = discover::serve(discover::PORT, me, || false) {
+            log::warn!("Im Netzwerk nicht auffindbar (Port {} belegt?): {e}", discover::PORT);
+        }
+    });
+}
+
+/// Bittet die schon laufende Instanz, ihr Fenster zu zeigen (macOS; unter Windows geht das über das Fenster selbst).
+#[cfg(target_os = "macos")]
+fn ask_running_instance(info: &UiInfo) {
+    if let Ok(mut s) = TcpStream::connect(("127.0.0.1", info.port)) {
+        let _ = write!(s, "POST /api/show HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Zenview-Token: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", info.port, info.token);
+        let _ = std::io::Read::read(&mut s, &mut [0u8; 64]);
+    }
+}
+
 fn run_app(args: &[String]) -> anyhow::Result<()> {
     let no_window = args.iter().any(|a| a == "--no-window");
+    // Neustart aus der Oberfläche: erst weitermachen, wenn die alte Instanz ihre Datei aufgeräumt hat.
+    if args.iter().any(|a| a == "--after") {
+        for _ in 0..50 {
+            if !ui_json().exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
     let ui_port: u16 = std::env::var("ZENVIEW_UI_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
 
     // Läuft schon eine Instanz? Dann nur das Fenster öffnen.
@@ -522,6 +605,9 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
             let addr: SocketAddr = ([127, 0, 0, 1], info.port).into();
             if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok() {
                 if !no_window {
+                    #[cfg(target_os = "macos")]
+                    ask_running_instance(&info);
+                    #[cfg(not(target_os = "macos"))]
                     open_window(&format!("http://127.0.0.1:{}/#{}", info.port, info.token));
                 }
                 return Ok(());
@@ -536,7 +622,9 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
     }
 
     let mut hs = HostSettings::load()?;
-    if cfg!(windows) {
+    // Unter Linux gibt es nur eine Host-Attrappe für Tests der Oberfläche.
+    let host_ok = cfg!(any(windows, target_os = "macos")) || std::env::var_os("ZENVIEW_TEST_HOST").is_some();
+    if host_ok {
         let wanted = hs.port;
         hs.port = pick_port(wanted);
         if hs.port != wanted {
@@ -549,7 +637,6 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
 
     let (quit_tx, quit_rx) = channel::<()>();
     let tray_quit = quit_tx.clone();
-    let host_ok = cfg!(windows);
     // Internet-Erreichbarkeit: Router-Freigabe per UPnP (im Hintergrund, bricht nichts, wenn es nicht geht)
     let reach = host_ok.then(|| zenview_ui::reach::Reach::new(hs.port));
     if let Some(r) = &reach {
@@ -559,7 +646,7 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
     }
     let link: Arc<Mutex<Option<Arc<zenview_link::Link>>>> = Arc::new(Mutex::new(None));
     let host_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let backend = Arc::new(AppBackend { port: hs.port, host_error: host_error.clone(), host: host_ok, quit_tx, reach: reach.clone(), link: link.clone(), #[cfg(windows)] monitor_cache: Mutex::new((std::time::Instant::now() - std::time::Duration::from_secs(60), Vec::new())) });
+    let backend = Arc::new(AppBackend { port: hs.port, host_error: host_error.clone(), host: host_ok, quit_tx, reach: reach.clone(), link: link.clone(), monitor_cache: Mutex::new((std::time::Instant::now() - std::time::Duration::from_secs(60), Vec::new())) });
     link_resolver(true);
     if hs.link_enabled {
         // Zenview-Netz: feste Adresse dieses Hosts (Schlüssel an Gerät/Benutzer gebunden), im Hintergrund starten.
@@ -572,7 +659,7 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
             match zenview_link::Link::start(secret, zenview_link::LinkOptions { use_relays: true, relay_url, bind: None }) {
                 Ok(l) => {
                     zenview_link::set_global(l.clone());
-                    if cfg!(windows) {
+                    if host_ok {
                         l.serve(port);
                     }
                     *link.lock().unwrap() = Some(l);
@@ -586,9 +673,11 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
     std::fs::write(ui_json(), serde_json::to_vec(&UiInfo { port: running.port, token: running.token.clone(), pid: std::process::id() })?)?;
     log::info!("Oberfläche auf Port {} (Konfiguration: {})", running.port, config_dir().display());
 
-    #[cfg(windows)]
-    {
-        let cfg = zenview_host::server::Config { port: hs.port, parity_pct: hs.fec_percent, settings: hs };
+    if host_ok {
+        spawn_discovery(access.clone(), hs.port);
+        let l2 = link.clone();
+        let link_addr: zenview_host::server::LinkAddr = Arc::new(move || l2.lock().unwrap().as_ref().map(|l| l.address()));
+        let cfg = zenview_host::server::Config { port: hs.port, parity_override: None, settings: hs, link_addr: Some(link_addr) };
         match zenview_host::server::Server::new(access.clone(), cfg) {
             Ok(server) => {
                 std::thread::Builder::new().name("host".into()).spawn(move || {
@@ -605,26 +694,56 @@ fn run_app(args: &[String]) -> anyhow::Result<()> {
             }
         }
     }
-    #[cfg(not(windows))]
-    let _ = &access;
-
-    #[cfg(windows)]
-    spawn_shell_integration(running.url(), access.clone(), tray_quit, no_window);
-    #[cfg(not(windows))]
-    let _ = tray_quit;
+    #[cfg(any(windows, target_os = "macos"))]
+    spawn_shell_integration(running.url(), access.clone(), tray_quit.clone());
 
     if no_window {
         println!("Zenview-Oberfläche: {}", running.url());
         let _ = std::io::stdout().flush();
-    } else {
-        open_window(&running.url());
     }
-
-    let _ = quit_rx.recv();
-    if let Some(r) = &reach {
-        r.shutdown();
+    // macOS verlangt Fenster und Menüleiste auf dem Haupt-Thread; das Aufräumen wartet deshalb nebenan.
+    #[cfg(target_os = "macos")]
+    {
+        let cleanup = std::thread::spawn(move || {
+            let _ = quit_rx.recv();
+            if let Some(r) = &reach {
+                r.shutdown();
+            }
+            let _ = std::fs::remove_file(ui_json());
+            log::info!("Zenview beendet.");
+            zenview_mac::stop();
+        });
+        use zenview_host::platform as host;
+        let (a1, a2) = (access.clone(), access.clone());
+        zenview_mac::run(
+            running.url(),
+            !no_window,
+            zenview_mac::Callbacks {
+                hosting: Arc::new(move || a1.hosting_enabled()),
+                set_hosting: Arc::new(move |on| set_hosting(&a2, on)),
+                guest: Arc::new(|| host::current().map(|g| zenview_mac::Guest { who: g.who, input_blocked: g.input_blocked })),
+                disconnect: Arc::new(host::request_disconnect),
+                set_blocked: Arc::new(host::set_input_blocked),
+                quit: Arc::new(move || {
+                    let _ = tray_quit.send(());
+                }),
+            },
+        );
+        let _ = cleanup.join();
+        return Ok(());
     }
-    let _ = std::fs::remove_file(ui_json());
-    log::info!("Zenview beendet.");
-    Ok(())
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = tray_quit;
+        if !no_window {
+            open_window(&running.url());
+        }
+        let _ = quit_rx.recv();
+        if let Some(r) = &reach {
+            r.shutdown();
+        }
+        let _ = std::fs::remove_file(ui_json());
+        log::info!("Zenview beendet.");
+        Ok(())
+    }
 }

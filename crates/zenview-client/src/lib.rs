@@ -2,36 +2,69 @@
 #![cfg_attr(not(windows), allow(unused))]
 
 pub mod convert;
-pub mod state;
 pub mod dash_layout;
 pub mod handoff;
 pub mod immersive;
+pub mod state;
+
+// Gemeinsam für beide Systeme mit Stream-Fenster
+#[cfg(any(windows, target_os = "macos"))]
+mod dash_state;
+#[cfg(any(windows, target_os = "macos"))]
+mod gamepad;
+#[cfg(any(windows, target_os = "macos"))]
+mod net;
+
+// Windows
 #[cfg(windows)]
-mod kbhook;
+mod camera;
+#[cfg(windows)]
+mod dashboard;
 #[cfg(windows)]
 mod decode;
 #[cfg(windows)]
 mod gdi;
 #[cfg(windows)]
+mod kbhook;
+#[cfg(windows)]
+mod peer;
+#[cfg(windows)]
 mod popout;
-#[cfg(windows)]
-mod gamepad;
-#[cfg(windows)]
-mod net;
-#[cfg(windows)]
-mod camera;
-#[cfg(windows)]
-mod render;
-
-#[cfg(windows)]
-mod dashboard;
 #[cfg(windows)]
 mod registry;
 #[cfg(windows)]
+mod render;
+#[cfg(windows)]
+#[path = "sys_win.rs"]
+mod sys;
+
+// macOS (die beiden Unix-Teile laufen auch auf Linux als Test)
+#[cfg(target_os = "macos")]
+#[path = "camera_none.rs"]
+mod camera;
+#[cfg(target_os = "macos")]
+#[path = "dashboard_mac.rs"]
+mod dashboard;
+#[cfg(target_os = "macos")]
+#[path = "kbhook_mac.rs"]
+mod kbhook;
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[path = "peer_unix.rs"]
 mod peer;
+#[cfg(target_os = "macos")]
+#[path = "popout_none.rs"]
+mod popout;
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[path = "registry_unix.rs"]
+mod registry;
+#[cfg(target_os = "macos")]
+#[path = "sys_mac.rs"]
+mod sys;
 
 /// Aktionen aus dem Dashboard an das Hauptfenster.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Clone, Copy, Debug)]
 pub enum DashAction {
     Fullscreen,
@@ -52,12 +85,14 @@ pub enum DashAction {
     Closed,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub enum UserEvent {
     Title(String),
     Cursor(zenview_proto::control::CursorShape),
     CursorVisible(bool),
     Quit(String),
+    /// Verbindung verloren oder Neuaufbau gewünscht: selbst wieder verbinden (falls eingestellt)
+    Reconnect(String),
     /// Erstes Bild wurde dargestellt: Fenster zeigen, Start-Animation ausblenden.
     FirstFrame,
     Dash(DashAction),
@@ -72,22 +107,24 @@ pub enum UserEvent {
 }
 
 /// Einstieg der Kommandozeile (auch von zenview.exe für das Stream-Fenster genutzt).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn run_cli() -> anyhow::Result<()> {
     zenview_proto::theme::load();
     app::run()
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod app {
     use super::*;
-    use crate::render::{letterbox, Renderer};
+    use crate::convert::{letterbox, Rest};
     use anyhow::{anyhow, bail, Result};
-    use crate::dashboard::{DashInfo, Dashboard};
+    use crate::dash_state::DashInfo;
+    use crate::dashboard::Dashboard;
     use crate::popout::Popout;
     use crate::state::{plan_rect, Shared};
     use crate::{handoff, peer};
-    use zenview_proto::audio::{JitterBuffer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_MIC};
+    use crate::sys;
+    use zenview_proto::audio::{JitterBuffer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_LINK_ADDR, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
     use zenview_proto::control::{ClientHello, ClientMsg, InputEvent};
     use zenview_proto::media::MediaCrypto;
     use zenview_proto::session::{MediaKeys, Role};
@@ -102,8 +139,6 @@ mod app {
     use winit::event::*;
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
     use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
-    use winit::platform::scancode::PhysicalKeyExtScancode;
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::{CursorGrabMode, CustomCursor, Fullscreen, Window, WindowId};
 
     const HELP: &str = "Zenview Client\n\n\
@@ -191,7 +226,7 @@ mod app {
                     let p: Vec<i32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
                     (p.len() == 4).then(|| (p[0], p[1], p[2], p[3]))
                 });
-                let opts = Opts { secondary: args.iter().any(|a| a == "--secondary"), slot: value("--slot").and_then(|v| v.parse().ok()).unwrap_or(0), anim: !args.iter().any(|a| a == "--no-anim"), replace: args.iter().any(|a| a == "--replace"), rect };
+                let opts = Opts { secondary: args.iter().any(|a| a == "--secondary"), slot: value("--slot").and_then(|v| v.parse().ok()).unwrap_or(0), anim: !args.iter().any(|a| a == "--no-anim"), replace: args.iter().any(|a| a == "--replace"), retry: args.iter().any(|a| a == "--retry"), rect };
                 connect_and_run(store, &target, st, opts)
             }
             _ => {
@@ -211,18 +246,10 @@ mod app {
         anim: bool,
         /// Löst ein altes Fenster desselben Monitors ab (wartet, bis es weg ist)
         replace: bool,
+        /// Nach einem Abbruch: bis zu einer Minute lang immer wieder versuchen
+        retry: bool,
         /// Fensterlage (links, oben, rechts, unten) statt der automatischen Treppe
         rect: Option<(i32, i32, i32, i32)>,
-    }
-
-    fn screen_info() -> (f32, (i32, i32)) {
-        use windows::Win32::UI::HiDpi::GetDpiForSystem;
-        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-        unsafe {
-            let dpi = GetDpiForSystem();
-            let scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-            (scale, (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)))
-        }
     }
 
     fn connect_and_run(store: Store, target: &str, cfg: zenview_proto::settings::ClientSettings, opts: Opts) -> Result<()> {
@@ -253,42 +280,60 @@ mod app {
             return Ok(());
         };
 
-        // Damit Fenstermaße und Mausposition stimmen, vor allem anderen DPI-bewusst werden.
-        unsafe {
-            use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        }
-        let (scale, screen) = screen_info();
+        sys::init_process();
+        let (scale, screen) = sys::screen_info();
         // Seitenverhältnis: aus dem zuletzt gesehenen Host-Monitor, sonst 16:9 (nur für die Animation).
         let guess_aspect = zenview_proto::monitors::load(&peer.name).iter().find(|m| m.index == cfg.monitor).map(|m| m.width as f32 / m.height.max(1) as f32).unwrap_or(16.0 / 9.0);
         let popout = opts.anim.then(|| Popout::start(peer.name.clone(), opts.rect.unwrap_or_else(|| plan_rect(opts.slot, guess_aspect, scale, screen))));
 
-        let addr = match net::resolve(peer.addr.as_deref().ok_or_else(|| anyhow!("keine Adresse gespeichert"))?) {
-            Ok(a) => a,
-            Err(e) => {
-                popout.as_ref().map(|p| p.abort());
-                return Err(e.into());
-            }
-        };
         let host_pub = store.peer_key(&peer)?;
         let keys = store.keys()?;
 
-        println!("Verbinde mit '{}' ({addr}) …", peer.name);
-        let mut features = 0;
+        println!("Verbinde mit '{}' …", peer.name);
+        let mut features = FEATURE_RESTART;
         if !opts.secondary {
             if cfg.audio {
                 features |= FEATURE_AUDIO;
             }
             features |= FEATURE_MIC;
-            features |= FEATURE_CAM;
+            if cfg!(windows) {
+                features |= FEATURE_CAM;
+            }
+            features |= FEATURE_LINK_ADDR;
+            if cfg.clipboard {
+                features |= FEATURE_CLIP;
+            }
         }
         let hello = ClientHello { name: store.name().to_string(), monitor: cfg.monitor, max_fps: cfg.fps, bitrate_kbps: cfg.bitrate_mbps * 1000, target_height: cfg.resolution_height, features };
-        let conn = match net::connect(addr, &host_pub, &keys, hello) {
-            Ok(c) => c,
-            Err(e) => {
-                popout.as_ref().map(|p| p.abort());
-                std::thread::sleep(std::time::Duration::from_millis(250)); // Animation zu Ende laufen lassen
-                return Err(e.into());
+        // Im eigenen Netz gefundene Adresse zuerst (schneller, und stimmt auch nach einem IP-Wechsel), sonst die gespeicherte.
+        let addrs: Vec<String> = std::env::var("ZENVIEW_HOST_ADDR").ok().into_iter().chain(Store::addresses(&peer)).collect();
+        let try_all = || -> Result<net::Connection> {
+            let mut last = anyhow!("keine Adresse gespeichert");
+            for a in &addrs {
+                match net::resolve(a).and_then(|sa| net::connect(sa, &host_pub, &keys, hello.clone())) {
+                    Ok(c) => return Ok(c),
+                    // Der Host hat geantwortet und will nicht: nicht über eine andere Adresse noch einmal fragen.
+                    Err(e) if e.to_string().contains("Host lehnt ab") => return Err(e.into()),
+                    Err(e) => last = e.into(),
+                }
+            }
+            Err(last)
+        };
+        let since = Instant::now();
+        let conn = loop {
+            match try_all() {
+                Ok(c) => break c,
+                Err(e) if opts.retry && since.elapsed().as_secs() < 60 && !e.to_string().contains("Host lehnt ab") => {
+                    log::info!("Neu verbinden: {e:#}");
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+                Err(e) => {
+                    if let Some(p) = &popout {
+                        p.abort();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(250)); // Animation zu Ende laufen lassen
+                    return Err(e);
+                }
             }
         };
         let s = conn.welcome.stream.clone();
@@ -299,7 +344,9 @@ mod app {
             println!("  [{}] {}  {}x{} @ {} Hz{}", m.index, m.name, m.width, m.height, m.refresh_hz, if m.index == s.monitor { "   ← wird gestreamt" } else { "" });
         }
 
-        let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+        let mut builder = EventLoop::<UserEvent>::with_user_event();
+        sys::configure_event_loop(&mut builder);
+        let event_loop = builder.build()?;
         event_loop.set_control_flow(ControlFlow::Wait);
         let proxy = event_loop.create_proxy();
         let via_link = peer.addr.as_deref().map(|a| a.starts_with("zv:")).unwrap_or(false);
@@ -326,7 +373,7 @@ mod app {
         scale_screen: (f32, (i32, i32)),
         shown: bool,
         window: Option<Window>,
-        renderer: Option<Arc<Mutex<Renderer>>>,
+        video: Option<sys::VideoOut>,
         input: Option<Sender<InputEvent>>,
         tx: Option<Arc<Mutex<zenview_proto::session::SecureSender>>>,
         stream: (u32, u32),
@@ -341,6 +388,8 @@ mod app {
         /// Fenster hat den Tastaturfokus
         focused: bool,
         pressed: HashSet<(u16, bool)>,
+        move_rest: Rest,
+        wheel_rest: Rest,
         exit_reason: Option<String>,
     }
 
@@ -357,10 +406,11 @@ mod app {
             let shared = Arc::new(
                 Shared::new(host_name.clone(), via_link, primary, audio_available, mic_available, conn.welcome.note.clone(), cfg.volume, cfg.mic)
                     .with_camera(cam_available, cfg.camera)
-                    .with_monitors(conn.welcome.monitors.clone(), feats & zenview_proto::audio::FEATURE_VDISPLAY != 0),
+                    .with_monitors(conn.welcome.monitors.clone(), feats & FEATURE_VDISPLAY != 0),
             );
             shared.immersive.store(cfg.immersive, Ordering::SeqCst);
             let immersive = cfg.immersive;
+            shared.clip_available.store(primary && feats & FEATURE_CLIP != 0, Ordering::SeqCst);
             let jitter = audio_available.then(|| Arc::new(Mutex::new(JitterBuffer::new(if via_link { 45 } else { 25 }, 160))));
             App {
                 conn: Some(conn),
@@ -376,7 +426,9 @@ mod app {
                 scale_screen,
                 shown: false,
                 window: None,
-                renderer: None,
+                video: None,
+                move_rest: Rest::default(),
+                wheel_rest: Rest::default(),
                 input: None,
                 tx: None,
                 stream,
@@ -455,7 +507,7 @@ mod app {
                 if let Err(e) = kbhook::install(move |k| {
                     let _ = proxy.send_event(UserEvent::HookKey(k));
                 }) {
-                    log::warn!("Immersiv: Tastatur-Hook nicht möglich: {e} – die Windows-Taste wirkt dann weiter auf diesem PC");
+                    log::warn!("Immersiv: Tastatur-Hook nicht möglich: {e} – {} wirkt dann weiter auf diesem Computer", sys::META_KEY);
                 }
             } else if !want && kbhook::is_installed() {
                 kbhook::uninstall();
@@ -504,19 +556,37 @@ mod app {
             }
         }
 
-        /// Dieses Fenster mit neuen Bild-Einstellungen neu starten (gleiche Lage, ohne Start-Animation).
+        /// Dieses Fenster mit neuer Qualität neu starten (gleiche Lage, ohne Start-Animation).
         fn relaunch(&mut self, el: &ActiveEventLoop, fps: u8, bitrate: u32, height: u32) {
             if let Ok(mut st) = zenview_proto::settings::ClientSettings::load() {
-                let _ = st.set("fps", &fps.to_string());
-                let _ = st.set("bitrate_mbps", &bitrate.to_string());
-                let _ = st.set("resolution_height", &height.to_string());
+                (st.fps, st.bitrate_mbps, st.resolution_height) = (fps, bitrate, height);
                 let _ = st.save();
             }
+            (self.cfg.fps, self.cfg.bitrate_mbps, self.cfg.resolution_height) = (fps, bitrate, height);
+            self.respawn(el, "--no-anim", "Verbinde mit neuer Qualität neu …");
+        }
+
+        /// Verbindung weg oder Bildschirm am Host geändert: neues Fenster an derselben Stelle verbindet sich selbst neu.
+        fn reconnect(&mut self, el: &ActiveEventLoop, why: String) {
+            if self.exit_reason.is_some() || self.shared.stopped() {
+                return;
+            }
+            log::info!("{why} – verbinde neu: {}", self.cfg.reconnect);
+            if self.cfg.reconnect {
+                self.respawn(el, "--retry", &why);
+            } else {
+                self.shutdown(el, Some(why));
+            }
+        }
+
+        fn respawn(&mut self, el: &ActiveEventLoop, how: &str, why: &str) {
             let Ok(exe) = std::env::current_exe() else { return };
             let mut cmd = std::process::Command::new(exe);
+            let c = &self.cfg;
             cmd.arg("connect").arg(&self.host_name).arg("--monitor").arg(self.stream_monitor.to_string());
-            cmd.arg("--fps").arg(fps.to_string()).arg("--bitrate").arg(bitrate.to_string()).arg("--resolution").arg(if height == 0 { "native".to_string() } else { height.to_string() });
-            cmd.arg("--no-anim").arg("--replace");
+            cmd.arg("--fps").arg(c.fps.to_string()).arg("--bitrate").arg(c.bitrate_mbps.to_string());
+            cmd.arg("--resolution").arg(if c.resolution_height == 0 { "native".to_string() } else { c.resolution_height.to_string() });
+            cmd.arg(how).arg("--replace");
             if self.opts.secondary {
                 cmd.arg("--secondary").arg("--slot").arg(self.opts.slot.to_string());
             }
@@ -535,7 +605,7 @@ mod app {
                 cmd.arg("--immersive");
             }
             if cmd.spawn().is_ok() {
-                self.shutdown(el, Some("Verbinde mit neuen Bild-Einstellungen neu …".into()));
+                self.shutdown(el, Some(why.to_string()));
             }
         }
 
@@ -587,9 +657,9 @@ mod app {
             let mon = self.shared.monitors.lock().unwrap().iter().find(|m| m.index == self.stream_monitor).cloned();
             if let (Some((px, py)), Some(m)) = (pos, mon) {
                 let (nx, ny) = handoff::normalize(&handoff::Mon { index: m.index, x: m.x, y: m.y, w: m.width as i32, h: m.height as i32 }, px, py);
-                let r = letterbox(self.stream, self.win_size);
-                let x = r.left as f64 + nx as f64 * (r.right - r.left) as f64;
-                let y = r.top as f64 + ny as f64 * (r.bottom - r.top) as f64;
+                let (l, t, r, b) = letterbox(self.stream, self.win_size);
+                let x = l as f64 + nx as f64 * (r - l) as f64;
+                let y = t as f64 + ny as f64 * (b - t) as f64;
                 let _ = w.set_cursor_position(PhysicalPosition::new(x, y));
             }
             self.set_capture(true);
@@ -603,10 +673,9 @@ mod app {
         }
 
         fn normalized(&self, p: PhysicalPosition<f64>) -> (f32, f32) {
-            let r = letterbox(self.stream, self.win_size);
-            let (w, h) = ((r.right - r.left).max(1) as f64, (r.bottom - r.top).max(1) as f64);
-            let x = ((p.x - r.left as f64) / w).clamp(0.0, 1.0);
-            let y = ((p.y - r.top as f64) / h).clamp(0.0, 1.0);
+            let (l, t, r, b) = letterbox(self.stream, self.win_size);
+            let x = ((p.x - l as f64) / (r - l).max(1) as f64).clamp(0.0, 1.0);
+            let y = ((p.y - t as f64) / (b - t).max(1) as f64).clamp(0.0, 1.0);
             (x as f32, y as f32)
         }
 
@@ -664,16 +733,9 @@ mod app {
             let size = window.inner_size();
             self.win_size = (size.width, size.height);
 
-            let hwnd = match window.window_handle().map(|h| h.as_raw()) {
-                Ok(RawWindowHandle::Win32(h)) => windows::Win32::Foundation::HWND(h.hwnd.get() as *mut _),
-                _ => return self.shutdown(el, Some("kein Win32-Fensterhandle".into())),
-            };
-            let renderer = (|| -> Result<Renderer> {
-                let (dev, ctx) = render::create_device()?;
-                Renderer::new(dev, ctx, hwnd, self.stream, self.win_size, self.cfg.vsync)
-            })();
-            let renderer = match renderer {
-                Ok(r) => Arc::new(Mutex::new(r)),
+            let setup = sys::window_id(&window).and_then(|id| Ok((id, sys::VideoOut::new(&window, self.stream, self.win_size, self.cfg.vsync)?)));
+            let (win_id, video) = match setup {
+                Ok(x) => x,
                 Err(e) => return self.shutdown(el, Some(format!("Grafik-Initialisierung fehlgeschlagen: {e:#}"))),
             };
 
@@ -696,8 +758,8 @@ mod app {
                 move || net::control_thread(rx, rtt, start, proxy, shared)
             });
             std::thread::spawn({
-                let (tx, shared) = (tx.clone(), shared.clone());
-                move || net::ping_thread(tx, start, shared)
+                let (tx, shared, proxy) = (tx.clone(), shared.clone(), self.proxy.clone());
+                move || net::ping_thread(tx, start, shared, proxy)
             });
             if !self.opts.secondary {
                 std::thread::spawn({
@@ -716,6 +778,13 @@ mod app {
                     let cam_crypto = MediaCrypto::new(&keys, Role::Client);
                     std::thread::spawn(move || camera::cam_thread(shared, cam_crypto, dev));
                 }
+                if self.shared.clip_available.load(Ordering::SeqCst) {
+                    let (shared, tx) = (shared.clone(), tx.clone());
+                    std::thread::spawn(move || {
+                        // Nur senden, solange dieses Fenster im Vordergrund ist: was du sonst kopierst, bleibt hier.
+                        zenview_clip::watch(&shared.clip, &|| shared.stopped(), &|| shared.focused.load(Ordering::Relaxed), &mut |p| tx.lock().unwrap().send(&ClientMsg::Clip(p)).is_ok());
+                    });
+                }
                 if let Some(j) = &self.jitter {
                     let (shared, j, dev) = (shared.clone(), j.clone(), self.cfg.audio_device.clone());
                     std::thread::spawn(move || net::audio_thread(shared, j, dev));
@@ -728,7 +797,7 @@ mod app {
                         host: conn.host_addr,
                         crypto,
                         tx: tx.clone(),
-                        renderer: renderer.clone(),
+                        out: video.clone(),
                         stream: self.stream,
                         shared: shared.clone(),
                         jitter: self.jitter.clone(),
@@ -743,12 +812,12 @@ mod app {
 
             self.tx = Some(tx);
             self.input = Some(in_tx);
-            self.renderer = Some(renderer);
+            self.video = Some(video);
             self.window = Some(window);
             self.dashboard = Some(Dashboard::start(DashInfo {
                 shared: self.shared.clone(),
                 proxy: self.proxy.clone(),
-                video: hwnd.0 as isize,
+                video: win_id,
                 host: self.host_name.clone(),
                 current: self.stream_monitor,
                 fps: self.cfg.fps,
@@ -756,7 +825,7 @@ mod app {
                 height: self.cfg.resolution_height,
             }));
             // Peer-Verbindung: andere Fenster desselben Hosts können uns die Maus übergeben.
-            if let Some(mut slot) = peer::Slot::publish(&self.host_name, self.stream_monitor, hwnd.0 as isize) {
+            if let Some(mut slot) = peer::Slot::publish(&self.host_name, self.stream_monitor, win_id) {
                 let (proxy, shared) = (self.proxy.clone(), self.shared.clone());
                 std::thread::Builder::new()
                     .name("peer".into())
@@ -779,6 +848,7 @@ mod app {
                 self.set_capture(true);
             }
             self.focused = self.window.as_ref().map(|w| w.has_focus()).unwrap_or(false);
+            self.shared.focused.store(self.focused, Ordering::SeqCst);
             self.sync_hook();
             // Falls nie ein Bild kommt: Fenster trotzdem zeigen (mit Fehlermeldung im Titel), nicht ewig die Karte.
             let proxy = self.proxy.clone();
@@ -860,6 +930,7 @@ mod app {
                     }
                 }
                 UserEvent::Quit(r) => self.shutdown(el, Some(r)),
+                UserEvent::Reconnect(r) => self.reconnect(el, r),
             }
         }
 
@@ -868,14 +939,13 @@ mod app {
                 WindowEvent::CloseRequested => self.shutdown(el, None),
                 WindowEvent::Resized(s) => {
                     self.win_size = (s.width, s.height);
-                    if let Some(r) = &self.renderer {
-                        if let Err(e) = r.lock().unwrap().resize(s.width, s.height) {
-                            log::warn!("Resize: {e:#}");
-                        }
+                    if let (Some(v), Some(w)) = (&self.video, &self.window) {
+                        v.resize(s.width, s.height, w.scale_factor());
                     }
                 }
                 WindowEvent::Focused(true) => {
                     self.focused = true;
+                    self.shared.focused.store(true, Ordering::SeqCst);
                     // Einstellung kann inzwischen in einem anderen Fenster/Dashboard geändert worden sein.
                     if let Ok(st) = zenview_proto::settings::ClientSettings::load() {
                         if st.immersive != self.immersive {
@@ -890,6 +960,7 @@ mod app {
                 }
                 WindowEvent::Focused(false) => {
                     self.focused = false;
+                    self.shared.focused.store(false, Ordering::SeqCst);
                     self.sync_hook();
                     self.pressed.clear();
                     self.send(InputEvent::ReleaseAll);
@@ -900,8 +971,11 @@ mod app {
                 WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
                 WindowEvent::KeyboardInput { event, .. } => {
                     let down = event.state == ElementState::Pressed;
-                    let PhysicalKey::Code(code) = event.physical_key else { return };
-                    if down && self.mods.control_key() && self.mods.alt_key() {
+                    let hotkey = match event.physical_key {
+                        PhysicalKey::Code(c) if down && self.mods.control_key() && self.mods.alt_key() => Some(c),
+                        _ => None,
+                    };
+                    if let Some(code) = hotkey {
                         let sh = self.shared.clone();
                         let handled = match code {
                             KeyCode::KeyM => {
@@ -980,8 +1054,7 @@ mod app {
                             return;
                         }
                     }
-                    let Some(sc) = code.to_scancode() else { return };
-                    let (scancode, extended) = ((sc & 0xFF) as u16, sc & 0xE000 == 0xE000);
+                    let Some((scancode, extended)) = sys::scancode(event.physical_key, self.cfg.cmd_as_ctrl) else { return };
                     if down {
                         self.pressed.insert((scancode, extended));
                     } else {
@@ -989,7 +1062,7 @@ mod app {
                     }
                     self.send(InputEvent::Key { scancode, extended, down });
                 }
-                WindowEvent::CursorMoved { position, .. } if !self.captured => {
+                WindowEvent::CursorMoved { position, .. } if !self.captured && !self.dashboard.as_ref().map(|d| d.covers(position.x, position.y)).unwrap_or(false) => {
                     let (x, y) = self.normalized(position);
                     self.send(InputEvent::MouseAbs { x, y });
                 }
@@ -1005,11 +1078,17 @@ mod app {
                     self.send(InputEvent::MouseButton { button: b, down: state == ElementState::Pressed });
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
-                    let (dx, dy) = match delta {
-                        MouseScrollDelta::LineDelta(x, y) => ((x * 120.0) as i32, (y * 120.0) as i32),
-                        MouseScrollDelta::PixelDelta(p) => ((p.x * 3.0) as i32, (p.y * 3.0) as i32),
+                    // winit: +x heißt „Inhalt nach rechts“; das Protokoll (wie Windows): +x heißt „nach rechts scrollen“.
+                    let (x, y) = match delta {
+                        MouseScrollDelta::LineDelta(x, y) => (-x as f64 * 120.0, y as f64 * 120.0),
+                        MouseScrollDelta::PixelDelta(p) => {
+                            let k = sys::wheel_units_per_pixel(self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0));
+                            (-p.x * k, p.y * k)
+                        }
                     };
-                    self.send(InputEvent::Wheel { dx, dy });
+                    if let Some((dx, dy)) = self.wheel_rest.add(x, y) {
+                        self.send(InputEvent::Wheel { dx, dy });
+                    }
                 }
                 _ => {}
             }
@@ -1018,14 +1097,11 @@ mod app {
         fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, ev: DeviceEvent) {
             if let DeviceEvent::MouseMotion { delta } = ev {
                 if self.captured {
-                    self.send(InputEvent::MouseRel { dx: delta.0 as i32, dy: delta.1 as i32 });
+                    if let Some((dx, dy)) = self.move_rest.add(delta.0, delta.1) {
+                        self.send(InputEvent::MouseRel { dx, dy });
+                    }
                 }
             }
         }
-    }
-
-    #[allow(dead_code)]
-    fn _unused() -> Result<()> {
-        bail!("")
     }
 }

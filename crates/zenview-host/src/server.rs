@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use zenview_proto::access::AccessController;
-use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
+use zenview_proto::audio::{self, JitterBuffer, Packetizer, FEATURE_AUDIO, FEATURE_CAM, FEATURE_CLIP, FEATURE_LINK_ADDR, FEATURE_MIC, FEATURE_RESTART, FEATURE_VDISPLAY};
 use zenview_proto::clipboard::ClipSync;
 use zenview_proto::control::*;
 use zenview_proto::hostnet::{self, Accepted, Admitted};
@@ -30,7 +30,11 @@ pub struct Config {
     /// Überschreibt die Einstellung `fec_percent` (Kommandozeile).
     pub parity_override: Option<u8>,
     pub settings: HostSettings,
+    /// Liefert die eigene Adresse im Zenview-Netz, sobald bekannt (geht an gekoppelte Clients).
+    pub link_addr: Option<LinkAddr>,
 }
+
+pub type LinkAddr = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 /// Pro Sitzung am gemeinsamen UDP-Socket: wer sind wir, wohin senden wir, was wurde angefordert.
 struct UdpSession {
@@ -301,6 +305,11 @@ impl Server {
         };
         log::info!("Schritt: Welcome senden ({w}x{h} @ {fps} fps, {bitrate} kbit/s)");
         tx.lock().unwrap().send(&HostMsg::Welcome(welcome))?;
+        if hello.features & FEATURE_LINK_ADDR != 0 {
+            if let Some(a) = self.cfg.link_addr.as_ref().and_then(|f| f()) {
+                tx.lock().unwrap().send(&HostMsg::LinkAddr(a))?;
+            }
+        }
 
         let banner = self.banner_acquire(peer_name.clone());
         let mut injector = Injector::new(mon, st.allow_input && auth.allow_input, st.allow_gamepad && auth.allow_gamepad);

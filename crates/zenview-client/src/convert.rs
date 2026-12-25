@@ -55,9 +55,49 @@ pub fn nv12_to_bgra_fit(src: &Nv12, dst: &mut [u8], dst_w: usize, dst_h: usize, 
     }
 }
 
+/// Zielrechteck (links, oben, rechts, unten) des Bildes im Fenster: ganz sichtbar, Seitenverhältnis erhalten, mittig.
+pub fn letterbox(src: (u32, u32), win: (u32, u32)) -> (i32, i32, i32, i32) {
+    let (sw, sh) = (src.0.max(1) as f64, src.1.max(1) as f64);
+    let (ww, wh) = (win.0.max(1) as f64, win.1.max(1) as f64);
+    let scale = (ww / sw).min(wh / sh);
+    let (dw, dh) = ((sw * scale).round() as i32, (sh * scale).round() as i32);
+    let left = (win.0 as i32 - dw) / 2;
+    let top = (win.1 as i32 - dh) / 2;
+    (left, top, left + dw, top + dh)
+}
+
+/// Sammelt Bruchteile (feines Scrollen, langsame Mausbewegung), statt sie abzuschneiden.
+#[derive(Default)]
+pub struct Rest(f64, f64);
+
+impl Rest {
+    pub fn add(&mut self, x: f64, y: f64) -> Option<(i32, i32)> {
+        self.0 += x;
+        self.1 += y;
+        let (ix, iy) = (self.0.trunc(), self.1.trunc());
+        self.0 -= ix;
+        self.1 -= iy;
+        (ix != 0.0 || iy != 0.0).then_some((ix as i32, iy as i32))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letterbox_centers() {
+        assert_eq!(letterbox((1920, 1080), (1280, 720)), (0, 0, 1280, 720));
+        assert_eq!(letterbox((1920, 1080), (1000, 1000)), (0, 218, 1000, 781));
+        assert_eq!(letterbox((100, 200), (400, 200)), (150, 0, 250, 200));
+    }
+
+    #[test]
+    fn slow_movement_adds_up() {
+        let mut r = Rest::default();
+        let sum = (0..10).filter_map(|_| r.add(0.3, -0.25)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        assert!((2..=3).contains(&sum.0) && sum.1 == -2, "{sum:?}");
+    }
 
     /// NV12-Bild einfarbig aus Y/U/V bauen, mit Zeilenpolster (pitch > width) und Texturhöhe > Bildhöhe.
     fn solid(w: usize, h: usize, pitch: usize, tex_h: usize, y: u8, u: u8, v: u8) -> (Vec<u8>, usize) {

@@ -1,17 +1,15 @@
 //! Dashboard im Stream: oben mittig sitzt eine kleine Statuskapsel („● 60 fps · 12 ms“).
 //! Ein **Klick** darauf (oder Strg+Alt+D) klappt sie weich zum Panel auf – Hovern öffnet nichts.
 //! Im Panel: Schnellschalter (Ton, Mikro, Kamera, Steuern, Vollbild), Lautstärke in Prozent,
-//! Bildrate/Bandbreite/Auflösung, Monitore (auch virtuelle anlegen) und Trennen.
+//! Qualität, Monitore (auch virtuelle anlegen) und Trennen.
 //!
 //! Eigenes GDI-Fenster (kein Fokusklau, Tastatur geht weiter an den Host). Aufbau und Klicklogik stehen
 //! plattformunabhängig in `dash_layout`; hier wird nur gezeichnet und Maus/Fenster verwaltet.
 
-use crate::dash_layout::{self as lay, Action, Kind, Layout, MonView, View};
+use crate::dash_layout::{self as lay, Action, Kind, Layout};
+use crate::dash_state::{activate, save_volume, set_volume, view, Dash, DashInfo};
 use crate::gdi::*;
-use crate::registry;
-use crate::state::Shared;
-use crate::{DashAction, UserEvent};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::w;
@@ -20,46 +18,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use winit::event_loop::EventLoopProxy;
 use zenview_proto::theme::{self, BAD, OK, TEXT, WARN};
-
-pub struct DashInfo {
-    pub shared: Arc<Shared>,
-    pub proxy: EventLoopProxy<UserEvent>,
-    pub video: isize,
-    pub host: String,
-    /// Monitor, den dieses Fenster zeigt
-    pub current: u8,
-    /// Laufende Bild-Einstellungen dieser Sitzung
-    pub fps: u8,
-    pub bitrate_mbps: u32,
-    pub height: u32,
-}
-
-struct Dash {
-    info: DashInfo,
-    /// Panel offen gehalten (Klick / Strg+Alt+D)
-    pinned: AtomicBool,
-    stop: AtomicBool,
-    inner: Mutex<Inner>,
-}
-
-struct Inner {
-    /// 0 = Kapsel, 1 = ganz geöffnet (weich nachgeführt)
-    open: f32,
-    hover: Option<usize>,
-    flash: Vec<(usize, Instant)>,
-    /// gewählte, noch nicht übernommene Bild-Einstellungen
-    pend: (u8, u32, u32),
-    drag: bool,
-    ml: f32,
-    ol: f32,
-    announced_open: bool,
-    /// Wann zuletzt Maus im Panel war (für das automatische Einklappen)
-    last_inside: Instant,
-    /// Zeit, seit der die Kapsel gedrückt gehalten wird (Klick-Erkennung)
-    capsule_hover: bool,
-}
 
 static DASH: Mutex<Option<Arc<Dash>>> = Mutex::new(None);
 
@@ -70,13 +29,7 @@ pub struct Dashboard {
 
 impl Dashboard {
     pub fn start(info: DashInfo) -> Dashboard {
-        let pend = (info.fps, info.bitrate_mbps, info.height);
-        let d = Arc::new(Dash {
-            info,
-            pinned: AtomicBool::new(false),
-            stop: AtomicBool::new(false),
-            inner: Mutex::new(Inner { open: 0.0, hover: None, flash: Vec::new(), pend, drag: false, ml: 0.0, ol: 0.0, announced_open: false, last_inside: Instant::now(), capsule_hover: false }),
-        });
+        let d = Dash::new(info);
         let d2 = d.clone();
         let thread = std::thread::Builder::new().name("dashboard".into()).spawn(move || unsafe { run(d2) }).ok();
         Dashboard { d, thread }
@@ -84,16 +37,17 @@ impl Dashboard {
 
     /// Ist das Panel (gewollt) offen?
     pub fn is_open(&self) -> bool {
-        self.d.pinned.load(Ordering::SeqCst)
+        self.d.is_open()
     }
 
     /// Strg+Alt+D: Panel fest öffnen bzw. wieder einklappen.
     pub fn toggle_pin(&self) {
-        let p = !self.d.pinned.load(Ordering::SeqCst);
-        self.d.pinned.store(p, Ordering::SeqCst);
-        if p {
-            self.d.inner.lock().unwrap().last_inside = Instant::now();
-        }
+        self.d.set_open(!self.d.is_open());
+    }
+
+    /// Liegt der Punkt über dem Dashboard? (Hier nie nötig: es ist ein eigenes Fenster.)
+    pub fn covers(&self, _x: f64, _y: f64) -> bool {
+        false
     }
 }
 
@@ -103,67 +57,6 @@ impl Drop for Dashboard {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Zustand → Ansicht
-
-fn view(d: &Dash) -> View {
-    let sh = &d.info.shared;
-    let st = sh.stats.lock().unwrap().clone();
-    let (ml, ol, pend) = {
-        let g = d.inner.lock().unwrap();
-        (g.ml, g.ol, g.pend)
-    };
-    let mons: Vec<MonView> = sh
-        .monitors
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|m| MonView { index: m.index, name: m.name.clone(), size: format!("{}×{}", m.width, m.height), open: m.index == d.info.current || registry::is_open(&d.info.host, m.index), virt: m.virt })
-        .collect();
-    let busy = sh.vd_busy.load(Ordering::Relaxed);
-    let vd_note = sh.vd_note.lock().unwrap().clone();
-    let host_note = sh.note.split("; ").find(|p| p.contains("irtuelle Monitore")).unwrap_or("").to_string();
-    let vdisplay_note = if busy {
-        "Warte auf den Host (er muss das evtl. bestätigen) …".to_string()
-    } else if !vd_note.is_empty() {
-        vd_note
-    } else if !sh.vdisplay {
-        host_note
-    } else {
-        String::new()
-    };
-    View {
-        host: d.info.host.clone(),
-        live: sh.live(),
-        fps: st.fps,
-        latency_ms: st.total_ms(),
-        mbps: st.mbps,
-        primary: sh.primary,
-        audio_available: sh.audio_available,
-        muted: sh.muted.load(Ordering::Relaxed),
-        volume: sh.volume.load(Ordering::Relaxed),
-        out_level: ol,
-        mic_available: sh.mic_available,
-        mic_on: sh.mic_on.load(Ordering::Relaxed),
-        mic_level: ml,
-        mic_error: sh.mic_error.lock().unwrap().clone(),
-        cam_available: sh.cam_available,
-        cam_on: sh.cam_on.load(Ordering::Relaxed),
-        cam_error: sh.cam_error.lock().unwrap().clone(),
-        input_on: sh.input_on.load(Ordering::Relaxed),
-        immersive: sh.immersive.load(Ordering::Relaxed),
-        cur_fps: d.info.fps,
-        cur_bitrate: d.info.bitrate_mbps,
-        cur_height: d.info.height,
-        new_fps: pend.0,
-        new_bitrate: pend.1,
-        new_height: pend.2,
-        monitors: mons,
-        vdisplay: sh.vdisplay && !busy,
-        vdisplay_note,
     }
 }
 
@@ -265,7 +158,7 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
                         let ic = if !it.enabled { mix(base, theme::muted(), 0.6) } else if it.on { mix(TEXT, theme::accent(), 0.35) } else { theme::muted() };
                         SelectObject(hdc, f_icon.into());
                         let mut ri = RECT { left: r.left + px(10.0), top: r.top + px(6.0), right: r.left + px(40.0), bottom: r.top + px(32.0) };
-                        text(hdc, it.icon, &mut ri, fade(ic), DT_LEFT);
+                        text(hdc, it.icon.segoe(), &mut ri, fade(ic), DT_LEFT);
                         if it.value >= 0.0 {
                             let track = RECT { left: r.left + px(42.0), top: r.top + px(16.0), right: r.right - px(10.0), bottom: r.top + px(21.0) };
                             fill_round(hdc, &track, fade(mix(base, theme::bg(), 0.6)), px(3.0));
@@ -356,86 +249,6 @@ unsafe fn paint(hwnd: HWND, d: &Dash) {
 
 fn lparam_xy(lp: LPARAM) -> (i32, i32) {
     ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32)
-}
-
-/// Lautstärke setzen (und Stummschaltung aufheben, wenn lauter gestellt wird).
-fn set_volume(d: &Dash, v: u8) {
-    let sh = &d.info.shared;
-    sh.volume.store(v, Ordering::SeqCst);
-    if v > 0 {
-        sh.muted.store(false, Ordering::SeqCst);
-    }
-}
-
-fn save_volume(d: &Dash) {
-    let v = d.info.shared.volume.load(Ordering::Relaxed);
-    std::thread::spawn(move || {
-        if let Ok(mut st) = zenview_proto::settings::ClientSettings::load() {
-            st.volume = v;
-            let _ = st.save();
-        }
-    });
-}
-
-fn activate(d: &Dash, action: Action, idx: usize) {
-    let sh = &d.info.shared;
-    let send = |a: DashAction| {
-        let _ = d.info.proxy.send_event(UserEvent::Dash(a));
-    };
-    match action {
-        Action::Close => d.pinned.store(false, Ordering::SeqCst),
-        Action::ToggleSound => {
-            let m = !sh.muted.load(Ordering::SeqCst);
-            sh.muted.store(m, Ordering::SeqCst);
-        }
-        Action::ToggleMic => {
-            let on = !sh.mic_on.load(Ordering::SeqCst);
-            sh.mic_error.lock().unwrap().clear();
-            sh.mic_on.store(on, Ordering::SeqCst);
-        }
-        Action::ToggleCam => {
-            let on = !sh.cam_on.load(Ordering::SeqCst);
-            sh.cam_error.lock().unwrap().clear();
-            sh.cam_on.store(on, Ordering::SeqCst);
-        }
-        Action::ToggleInput => {
-            let on = !sh.input_on.load(Ordering::SeqCst);
-            sh.input_on.store(on, Ordering::SeqCst);
-            send(DashAction::InputChanged);
-        }
-        Action::ToggleImmersive => {
-            let on = !sh.immersive.load(Ordering::SeqCst);
-            sh.immersive.store(on, Ordering::SeqCst);
-            if let Ok(mut st) = zenview_proto::settings::ClientSettings::load() {
-                let _ = st.set("immersive", if on { "an" } else { "aus" });
-                let _ = st.save();
-            }
-            send(DashAction::ImmersiveChanged);
-        }
-        Action::Fullscreen => send(DashAction::Fullscreen),
-        Action::SetFps(f) => d.inner.lock().unwrap().pend.0 = f,
-        Action::SetBitrate(b) => d.inner.lock().unwrap().pend.1 = b,
-        Action::SetHeight(h) => d.inner.lock().unwrap().pend.2 = h,
-        Action::Apply => {
-            let (f, b, h) = d.inner.lock().unwrap().pend;
-            send(DashAction::Relaunch { fps: f, bitrate: b, height: h });
-        }
-        Action::OpenMonitor(n) => send(DashAction::OpenMonitor(n)),
-        Action::OpenAll => send(DashAction::OpenAll),
-        Action::AddVirtual => {
-            sh.vd_busy.store(true, Ordering::SeqCst);
-            sh.vd_note.lock().unwrap().clear();
-            send(DashAction::AddVirtual);
-        }
-        Action::RemoveVirtual => {
-            sh.vd_busy.store(true, Ordering::SeqCst);
-            sh.vd_note.lock().unwrap().clear();
-            send(DashAction::RemoveVirtual);
-        }
-        Action::Disconnect => send(DashAction::Disconnect),
-        Action::Volume | Action::None => return,
-    }
-    d.inner.lock().unwrap().flash.push((idx, Instant::now()));
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -577,48 +390,7 @@ unsafe fn tick(hwnd: HWND, d: &Dash) {
     let _ = GetWindowRect(hwnd, &mut wr);
     let inside = cur.x >= wr.left && cur.x < wr.right && cur.y >= wr.top && cur.y < wr.bottom && IsWindowVisible(hwnd).as_bool();
 
-    let (open, newly_open, newly_closed) = {
-        let mut g = d.inner.lock().unwrap();
-        if inside {
-            g.last_inside = Instant::now();
-        } else {
-            g.capsule_hover = false;
-            g.hover = None;
-        }
-        // Automatisch einklappen, wenn die Maus das Panel länger verlassen hat (nicht beim Regler-Ziehen)
-        if d.pinned.load(Ordering::SeqCst) && !g.drag && !inside && g.last_inside.elapsed() > Duration::from_millis(3500) {
-            d.pinned.store(false, Ordering::SeqCst);
-        }
-        let target = if d.pinned.load(Ordering::SeqCst) { 1.0 } else { 0.0 };
-        g.open += (target - g.open) * 0.22;
-        if (g.open - target).abs() < 0.004 {
-            g.open = target;
-        }
-        let sh = &d.info.shared;
-        let (ml, ol) = (sh.mic_level.load(Ordering::Relaxed) as f32 / 1000.0, sh.out_level.load(Ordering::Relaxed) as f32 / 1000.0);
-        g.ml = if ml > g.ml { ml } else { g.ml * 0.88 };
-        g.ol = if ol > g.ol { ol } else { g.ol * 0.88 };
-        g.flash.retain(|(_, at)| at.elapsed() < Duration::from_millis(400));
-        let newly = g.open > 0.5 && !g.announced_open;
-        let newly_closed = g.open < 0.2 && g.announced_open;
-        if g.open < 0.2 {
-            g.announced_open = false;
-            g.pend = (d.info.fps, d.info.bitrate_mbps, d.info.height);
-        }
-        if newly {
-            g.announced_open = true;
-        }
-        (g.open, newly, newly_closed)
-    };
-    if newly_open {
-        // Maus nicht mehr gefangen, damit man klicken kann.
-        let _ = d.info.proxy.send_event(UserEvent::Dash(DashAction::Opened));
-    }
-
-    if newly_closed {
-        // Immersiv: Maus wieder fangen
-        let _ = d.info.proxy.send_event(UserEvent::Dash(DashAction::Closed));
-    }
+    let open = d.step(inside);
 
     // Geometrie: Kapsel ↔ Panel
     let vw = vr.right - vr.left;

@@ -77,7 +77,7 @@ fn main() -> anyhow::Result<()> {
 
     let port: u16 = value("--port").and_then(|v| v.parse().ok()).unwrap_or(settings.port);
     let parity_override: Option<u8> = value("--fec").and_then(|v| v.parse().ok());
-    let server = server::Server::new(access.clone(), server::Config { port, parity_override, settings })?;
+    let server = server::Server::new(access.clone(), server::Config { port, parity_override, settings, link_addr: None })?;
     if let Some(friend) = value("--pair") {
         let inv = access.create_invite(&friend, std::time::Duration::from_secs(120))?;
         println!("\n  Einladung für „{friend}“: PIN {}   (2 Minuten gültig, 3 Versuche)\n  Auf dem Client:  zenview-client pair <diese-IP>:{port} {}\n", inv.pin, inv.pin);

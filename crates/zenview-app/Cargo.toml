@@ -15,15 +15,21 @@ env_logger = "0.11.13"
 log = "0.4.35"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
-zenview-ui = { version = "0.1.0", path = "../zenview-ui" }
-zenview-link = { version = "0.1.0", path = "../zenview-link" }
-zenview-audio = { version = "0.1.0", path = "../zenview-audio" }
+zenview-proto = { version = "0.2.0", path = "../zenview-proto" }
+zenview-ui = { version = "0.2.0", path = "../zenview-ui" }
+zenview-link = { version = "0.2.0", path = "../zenview-link" }
+zenview-audio = { version = "0.2.0", path = "../zenview-audio" }
+
+zenview-host = { version = "0.2.0", path = "../zenview-host" }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+zenview-client = { version = "0.2.0", path = "../zenview-client" }
+zenview-tray = { version = "0.2.0", path = "../zenview-tray" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+zenview-mac = { version = "0.2.0", path = "../zenview-mac" }
 
 [target."cfg(windows)".dependencies]
-zenview-cam = { version = "0.1.0", path = "../zenview-cam" }
-zenview-tray = { version = "0.1.0", path = "../zenview-tray" }
-zenview-vdd = { version = "0.1.0", path = "../zenview-vdd" }
-zenview-host = { version = "0.1.0", path = "../zenview-host" }
-zenview-client = { version = "0.1.0", path = "../zenview-client" }
+zenview-cam = { version = "0.2.0", path = "../zenview-cam" }
+zenview-vdd = { version = "0.2.0", path = "../zenview-vdd" }
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel"] }

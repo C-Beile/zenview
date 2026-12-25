@@ -20,6 +20,9 @@ pub struct StoredPeer {
     pub public: String, // hex
     /// Zuletzt verwendete Adresse (nur Client: Host-Adresse "ip:port").
     pub addr: Option<String>,
+    /// Adresse im Zenview-Netz, vom Host selbst mitgeteilt (nur Client): funktioniert auch von unterwegs.
+    #[serde(default)]
+    pub link_addr: Option<String>,
     /// Besitzer des Geräts (nur Host). Leer beim Client.
     #[serde(default)]
     pub friend: String,
@@ -230,18 +233,41 @@ impl Store {
         self.data.peers.iter().find(|p| p.public == h)
     }
 
+    /// Merkt sich die Zenview-Netz-Adresse eines Hosts. `true`, wenn sie neu war.
+    pub fn set_link_addr(&mut self, name: &str, addr: &str) -> Result<bool> {
+        let Some(p) = self.data.peers.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)) else { return Ok(false) };
+        if !crate::clientnet::is_link_address(addr) || addr.len() > 200 || p.link_addr.as_deref() == Some(addr) {
+            return Ok(false);
+        }
+        p.link_addr = Some(addr.to_string());
+        self.save()?;
+        Ok(true)
+    }
+
+    /// Alle bekannten Adressen eines Hosts, bevorzugte zuerst.
+    pub fn addresses(p: &StoredPeer) -> Vec<String> {
+        let mut v: Vec<String> = p.addr.iter().chain(&p.link_addr).filter(|a| !a.is_empty()).cloned().collect();
+        v.dedup();
+        v
+    }
+
     /// Fügt ein Gerät hinzu bzw. aktualisiert Name/Adresse bei gleichem Schlüssel (Client-Seite).
-    pub fn add_peer(&mut self, name: &str, public: &[u8; 32], addr: Option<String>) -> Result<()> {
+    /// Heißt schon ein **anderer** Computer so, bekommt der neue einen Zusatz („Mac (2)“) – der Name ist hier
+    /// das, worüber verbunden wird. Liefert den endgültigen Namen.
+    pub fn add_peer(&mut self, name: &str, public: &[u8; 32], addr: Option<String>) -> Result<String> {
         let h = hex::encode(public);
+        let taken = |n: &str| self.data.peers.iter().any(|p| p.public != h && p.name.eq_ignore_ascii_case(n));
+        let name = &(1..100).map(|i| if i == 1 { name.to_string() } else { format!("{} ({i})", name.chars().take(27).collect::<String>()) }).find(|n| !taken(n)).unwrap_or_else(|| name.to_string());
         if let Some(p) = self.data.peers.iter_mut().find(|p| p.public == h) {
             p.name = name.to_string();
             if addr.is_some() {
                 p.addr = addr;
             }
         } else {
-            self.data.peers.push(StoredPeer { name: name.to_string(), public: h, addr, friend: String::new(), blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
+            self.data.peers.push(StoredPeer { name: name.to_string(), public: h, addr, link_addr: None, friend: String::new(), blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
         }
-        self.save()
+        self.save()?;
+        Ok(name.clone())
     }
 
     pub fn remove_peer(&mut self, name: &str) -> Result<bool> {
@@ -317,7 +343,7 @@ impl Store {
             name = format!("{} ({n})", device_name.trim());
             n += 1;
         }
-        self.data.peers.push(StoredPeer { name, public: h, addr: None, friend: fname, blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
+        self.data.peers.push(StoredPeer { name, public: h, addr: None, link_addr: None, friend: fname, blocked: false, added_unix: now_unix(), last_seen_unix: 0 });
         self.save()
     }
 
@@ -344,5 +370,34 @@ impl Store {
             p.last_seen_unix = now_unix();
             let _ = self.save();
         }
+    }
+}
+
+#[cfg(test)]
+mod peer_tests {
+    use super::*;
+
+    #[test]
+    fn same_name_different_computer_gets_a_suffix() {
+        let d = std::env::temp_dir().join(format!("zv-store-{}", std::process::id()));
+        let mut s = Store::load_or_create_in(&d, "client").unwrap();
+        assert_eq!(s.add_peer("MacBook", &[1; 32], Some("10.0.0.1".into())).unwrap(), "MacBook");
+        assert_eq!(s.add_peer("MacBook", &[2; 32], Some("10.0.0.2".into())).unwrap(), "MacBook (2)");
+        assert_eq!(s.add_peer("MacBook", &[1; 32], Some("10.0.0.9".into())).unwrap(), "MacBook", "gleicher Schlüssel = derselbe Computer");
+        assert_eq!(s.peers().len(), 2);
+        assert_eq!(s.find_by_name("macbook").unwrap().addr.as_deref(), Some("10.0.0.9"));
+
+        let link = format!("zv:{}", "a".repeat(64));
+        assert!(s.set_link_addr("MacBook", &link).unwrap());
+        assert!(!s.set_link_addr("MacBook", &link).unwrap(), "unverändert");
+        assert!(!s.set_link_addr("MacBook", "evil.example:1").unwrap(), "nur Zenview-Netz-Adressen");
+        let s = Store::load_or_create_in(&d, "client").unwrap();
+        assert_eq!(Store::addresses(s.find_by_name("MacBook").unwrap()), vec!["10.0.0.9".to_string(), link]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(d.join("client.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

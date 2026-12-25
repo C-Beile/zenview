@@ -7,16 +7,29 @@ edition.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 env_logger = "0.11.13"
-zenview-proto = { version = "0.1.0", path = "../zenview-proto" }
-zenview-audio = { version = "0.1.0", path = "../zenview-audio" }
-zenview-clip = { version = "0.1.0", path = "../zenview-clip" }
+zenview-proto = { version = "0.2.0", path = "../zenview-proto" }
+zenview-audio = { version = "0.2.0", path = "../zenview-audio" }
+zenview-clip = { version = "0.2.0", path = "../zenview-clip" }
 log = "0.4.35"
 
-[target."cfg(windows)".dependencies]
-zenview-cam = { version = "0.1.0", path = "../zenview-cam" }
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Memory"] }
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 gilrs = "0.11.2"
 raw-window-handle = "0.6"
 socket2 = { version = "0.6.7", features = ["all"] }
 winit = "0.30"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-av-foundation = { version = "0.3", features = ["objc2-core-media"] }
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-media = "0.3"
+objc2-quartz-core = "0.3"
+
+[target."cfg(windows)".dependencies]
+zenview-cam = { version = "0.2.0", path = "../zenview-cam" }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Memory"] }
 hex = "0.4.3"

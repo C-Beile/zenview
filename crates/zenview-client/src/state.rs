@@ -51,6 +51,13 @@ pub struct Shared {
     pub input_on: AtomicBool,
     /// Immersiv-Modus (Maus gefangen, Windows-Taste zum Host)
     pub immersive: AtomicBool,
+    /// Fenster ist im Vordergrund (nur dann wird die Zwischenablage gesendet)
+    pub focused: AtomicBool,
+    /// Zwischenablage mit dem Host ausgehandelt
+    pub clip_available: AtomicBool,
+    pub clip: Mutex<zenview_proto::clipboard::ClipSync>,
+    /// Letzte Nachricht des Hosts (ms seit Start), zum Erkennen einer toten Leitung
+    pub last_host_ms: AtomicU32,
     pub sock: Mutex<Option<UdpSocket>>,
     /// Hinweis des Hosts, warum eine Funktion fehlt.
     pub note: String,
@@ -89,6 +96,10 @@ impl Shared {
             cam_fps: AtomicU32::new(0),
             input_on: AtomicBool::new(true),
             immersive: AtomicBool::new(false),
+            focused: AtomicBool::new(false),
+            clip_available: AtomicBool::new(false),
+            clip: Mutex::new(Default::default()),
+            last_host_ms: AtomicU32::new(0),
             sock: Mutex::new(None),
             note,
             host_name,
@@ -132,6 +143,16 @@ impl Shared {
     pub fn live(&self) -> bool {
         let last = self.last_frame_ms.load(Ordering::Relaxed);
         last != 0 && (self.started.elapsed().as_millis() as u32).saturating_sub(last) < 2000
+    }
+
+    /// Der Host hat sich gemeldet.
+    pub fn mark_host(&self) {
+        self.last_host_ms.store(self.started.elapsed().as_millis() as u32, Ordering::Relaxed);
+    }
+
+    /// Seit wann (ms) schweigt der Host? Er beantwortet jeden Ping, also zweimal pro Sekunde.
+    pub fn host_silent_ms(&self) -> u32 {
+        (self.started.elapsed().as_millis() as u32).saturating_sub(self.last_host_ms.load(Ordering::Relaxed))
     }
 
     pub fn mark_frame(&self) {

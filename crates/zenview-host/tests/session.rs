@@ -63,7 +63,7 @@ fn whole_session() {
     std::env::set_var("ZENVIEW_DIR", dir.path());
     let port = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let access = AccessController::new(Store::load_or_create("host").unwrap(), ApprovalMode::Auto);
-    let srv = server::Server::new(access.clone(), server::Config { port, parity_override: None, settings: HostSettings::default() }).unwrap();
+    let srv = server::Server::new(access.clone(), server::Config { port, parity_override: None, settings: HostSettings::default(), link_addr: Some(std::sync::Arc::new(|| Some(format!("zv:{}", "b".repeat(64))))) }).unwrap();
     std::thread::spawn(move || srv.serve().unwrap());
     std::thread::sleep(Duration::from_millis(100));
 
@@ -84,7 +84,7 @@ fn whole_session() {
     drop(c);
 
     // --- Neue Sitzung: kleiner, mit Zwischenablage; Eingaben kommen an ---
-    let c = w.connect(FEATURE_CLIP | FEATURE_RESTART, 720);
+    let c = w.connect(FEATURE_CLIP | FEATURE_RESTART | FEATURE_LINK_ADDR, 720);
     assert_eq!((c.welcome.stream.width, c.welcome.stream.height), (1280, 720));
     assert_ne!(c.welcome.features & FEATURE_CLIP, 0);
     let Connection { tx, mut rx, .. } = c;
@@ -109,6 +109,8 @@ fn whole_session() {
         }
         panic!("nicht eingetroffen: {what}");
     };
+
+    wait_for("Netz-Adresse", &mut |m| matches!(m, HostMsg::LinkAddr(a) if a.starts_with("zv:")));
 
     let key = InputEvent::Key { scancode: 0x5B, extended: true, down: true };
     tx.lock().unwrap().send(&ClientMsg::Input(key.clone())).unwrap();
