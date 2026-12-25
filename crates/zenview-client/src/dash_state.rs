@@ -125,7 +125,7 @@ pub fn view(d: &Dash) -> View {
         .collect();
     let busy = sh.vd_busy.load(Ordering::Relaxed);
     let vd_note = sh.vd_note.lock().unwrap().clone();
-    let host_note = sh.note.split("; ").find(|p| p.contains("irtuelle Monitore")).unwrap_or("").to_string();
+    let host_note = sh.note.split("; ").find(|p| p.contains("Steuern geht")).or_else(|| sh.note.split("; ").find(|p| p.contains("irtuelle Monitore"))).unwrap_or("").to_string();
     let vdisplay_note = if busy {
         "Warte auf den Host (evtl. muss dort jemand zustimmen) …".to_string()
     } else if !vd_note.is_empty() {

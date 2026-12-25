@@ -202,3 +202,8 @@ impl Drop for Awake {
 pub fn can_capture() -> bool {
     CGPreflightScreenCaptureAccess()
 }
+
+/// Hinweis für den Gast, falls Steuern hier (noch) nicht geht.
+pub fn control_note() -> Option<String> {
+    (!can_control()).then(|| "Steuern geht noch nicht: am Mac fehlt die Erlaubnis „Bedienungshilfen“ (dort in Zenview unter „Dieser Mac“)".into())
+}

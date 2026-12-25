@@ -133,3 +133,8 @@ impl Drop for Awake {
         unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
     }
 }
+
+/// Hinweis für den Gast, falls Steuern hier (noch) nicht geht.
+pub fn control_note() -> Option<String> {
+    None
+}

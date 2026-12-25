@@ -95,3 +95,7 @@ impl Awake {
         Awake
     }
 }
+
+pub fn control_note() -> Option<String> {
+    None
+}

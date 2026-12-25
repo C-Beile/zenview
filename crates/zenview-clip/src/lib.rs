@@ -162,8 +162,7 @@ pub fn set_text(t: &str) -> bool {
 /// Beobachtet die Zwischenablage, bis `stop` wahr wird oder `send` scheitert. Was schon vor dem Start darin lag,
 /// wird nicht gesendet. `active`: nur dann senden (Client: solange sein Fenster im Vordergrund ist).
 pub fn watch(sync: &Mutex<ClipSync>, stop: &dyn Fn() -> bool, active: &dyn Fn() -> bool, send: &mut dyn FnMut(ClipPart) -> bool) {
-    let mut seen = imp::seq();
-    sync.lock().unwrap().baseline(text());
+    let mut seen = imp::seq(); // nur der Zähler: der alte Inhalt wird nicht einmal gelesen
     while !stop() {
         std::thread::sleep(Duration::from_millis(200));
         let now = imp::seq();

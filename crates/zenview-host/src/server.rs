@@ -248,7 +248,7 @@ impl Server {
 
         // Ton / Mikrofon: nur, was der Client wünscht UND der Host erlaubt (und technisch möglich ist).
         let mut feats = 0u32;
-        let mut notes: Vec<String> = Vec::new();
+        let mut notes: Vec<String> = platform::control_note().into_iter().collect();
         if hello.features & FEATURE_AUDIO != 0 {
             if st.allow_audio {
                 feats |= FEATURE_AUDIO;

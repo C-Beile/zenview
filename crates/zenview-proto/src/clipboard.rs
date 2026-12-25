@@ -29,11 +29,6 @@ impl ClipSync {
         text.as_bytes().chunks(PART).enumerate().map(|(i, c)| ClipPart { first: i == 0, last: i + 1 == n, data: c.to_vec() }).collect()
     }
 
-    /// Merkt sich den vorhandenen Text, ohne ihn zu senden (Inhalt von vor der Verbindung bleibt privat).
-    pub fn baseline(&mut self, text: Option<String>) {
-        self.last = text;
-    }
-
     /// Stück von der Gegenseite. Liefert den Text, sobald er vollständig ist und neu gesetzt werden soll.
     pub fn remote(&mut self, p: ClipPart) -> Option<String> {
         if p.first {
@@ -106,14 +101,6 @@ mod tests {
             assert!(a.remote(ClipPart { first: i == 0, last: false, data: vec![b'a'; PART] }).is_none());
         }
         assert!(a.rx.len() <= MAX_TEXT);
-    }
-
-    #[test]
-    fn baseline_is_not_sent() {
-        let mut a = ClipSync::default();
-        a.baseline(Some("altes Passwort".into()));
-        assert!(a.local("altes Passwort").is_empty());
-        assert_eq!(a.local("neu").len(), 1);
     }
 
     #[test]
