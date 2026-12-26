@@ -255,7 +255,7 @@ pub fn build(v: &View, video_w: i32, s: f32) -> Layout {
     items.push(t);
     let mut t = Item::new(*full, Kind::Tile, Action::Fullscreen, "Vollbild");
     t.icon = Icon::Fullscreen;
-    t.sub = "Strg+Alt+F".into();
+    t.sub = if cfg!(target_os = "macos") { "Ctrl+⌥+F".into() } else { "Strg+Alt+F".into() };
     items.push(t);
     y += px(64.0) + px(18.0);
 

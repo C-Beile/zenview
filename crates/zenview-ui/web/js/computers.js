@@ -11,7 +11,7 @@ function renderComputers(){
       <button class="btn big" data-do="open" data-name="${n}">Verbinden</button></div>`};
   setHTML($("#hosts"),list.length?`<div class="grid">${list.map(card).join("")}</div>`
     :`<div class="empty"><div class="pcicon">${icon("windows")}</div><h2>Noch kein Computer</h2>
-      <p>Starte Zenview auf dem Computer, den du steuern willst, und klicke dort auf<br><b>Dieser PC → ＋ Gerät zulassen</b>. Dann hier auf „Hinzufügen“.</p></div>`);
+      <p>Starte Zenview auf dem Computer, den du steuern willst, und klicke dort auf<br><b>Dieser PC / Dieser Mac → ＋ Gerät zulassen</b>. Dann hier auf „Hinzufügen“.</p></div>`);
   setHTML($("#lan"),S.lan.length?`<h3>Im Netzwerk gefunden</h3><div class="list">${S.lan.map(f=>`<div class="item"><span class="ic">${icon(f.os)}</span><div class="grow"><b>${esc(f.name)}</b><div class="small muted">${esc(f.addr)}</div></div><button class="btn sec" data-do="pairlan" data-addr="${esc(f.addr)}" data-name="${esc(f.name)}">Koppeln</button></div>`).join("")}</div>`:"");
 }
 
@@ -36,7 +36,7 @@ function parseInvite(t){
 async function pairSheet(addr,name){
   const near=()=>S.lan.map(f=>`<button class="pick" type="button" data-addr="${esc(f.addr)}" data-name="${esc(f.name)}"><span class="ic">${icon(f.os)}</span>${esc(f.name)}</button>`).join("");
   await sheet(`<h2>${name?esc(name)+" koppeln":"Computer hinzufügen"}</h2>
-    <p class="muted">Klicke auf dem anderen Computer in Zenview auf <b>Dieser PC → ＋ Gerät zulassen</b>. Dort erscheint eine PIN.</p>
+    <p class="muted">Klicke auf dem anderen Computer in Zenview auf <b>Dieser PC / Dieser Mac → ＋ Gerät zulassen</b>. Dort erscheint eine PIN.</p>
     ${name?"":`<div class="picks">${near()}</div><label class="fld">Adresse oder ganze Einladung einfügen<input id="p-addr" autocomplete="off" spellcheck="false" placeholder="zv:…  oder  192.168.1.20"></label>`}
     <label class="fld">PIN<input id="p-pin" class="pinin" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="––––––" ${name?"autofocus":""}></label>
     <div class="err small" id="p-err"></div>

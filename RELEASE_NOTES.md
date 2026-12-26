@@ -9,7 +9,7 @@
 - **Mac fernsteuern** – von einem Windows-PC oder einem anderen Mac: Bild (Hardware-Encoder des Macs), Ton, Maus, Tastatur, Zwischenablage.
 - **Vom Mac aus steuern** – Windows-PCs und Macs, mit demselben Dashboard im Stream.
 - Zenview sitzt in der Menüleiste; dort siehst du auch, wer gerade verbunden ist, und kannst sofort trennen oder Eingaben sperren.
-- **Erster Start:** Die App ist nicht bei Apple beglaubigt (kostet ein Entwicklerkonto). macOS blockiert das erste Öffnen → *Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“*. Zum Fernsteuern brauchst du zwei Erlaubnisse; unter „Dieser Mac“ gibt es dafür zwei Knöpfe. Nach jedem Update kann macOS diese Erlaubnisse neu verlangen (alten Eintrag mit „–“ löschen, neu erlauben).
+- **Erster Start:** Die App ist nicht bei Apple beglaubigt (kostet ein Entwicklerkonto). macOS blockiert das erste Öffnen → *Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“*. Zum Fernsteuern brauchst du zwei Erlaubnisse; unter „Dieser Mac“ gibt es dafür zwei Knöpfe. Fragt macOS (ab Version 15), ob Zenview Geräte im lokalen Netzwerk finden darf: erlauben, sonst klappen Suche und Verbindung zu Hause nicht. Nach jedem Update kann macOS diese Erlaubnisse neu verlangen (alten Eintrag mit „–“ löschen, neu erlauben).
 - Am Mac nicht dabei: virtuelle Bildschirme, Webcam, Gamepad am Mac als Host.
 
 ### Neue Oberfläche
